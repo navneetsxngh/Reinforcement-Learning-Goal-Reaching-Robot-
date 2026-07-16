@@ -35,5 +35,5 @@ def test_direct_task_verifier_supports_optional_rsl_rl_checkpoint_proof():
     """Policy load check remains optional, so task proof works before training."""
     source = SCRIPT.read_text(encoding="utf-8")
     assert 'parser.add_argument("--checkpoint"' in source
-    assert "runner.load(str(checkpoint))" in source
-    assert "get_inference_policy" in source
+    assert "build_actor_from_checkpoint(checkpoint)" in source
+    assert '"all_actions_finite": True' in source

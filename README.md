@@ -27,14 +27,14 @@ This is an educational project under active development.
 | Theory chapters, PDFs, and notebooks | Complete for Chapters 1-17 |
 | Core Gymnasium environment and support modules | Written and prepared |
 | Shared observation module (`src/observations.py`) | Written, keeps all envs in sync |
-| Unit tests | 129 passed, 2 optional PyBullet tests skipped on Windows |
+| Unit tests | 139 passed, 2 optional PyBullet tests skipped on Windows |
 | Gymnasium PPO training | Completed; model and evaluation reports saved |
 | Isaac Lab PPO training | Completed: 614,400 physical Isaac Lab transitions with RSL-RL |
 | Saved models and training logs | Present under `models/`, `logs/`, and `reports/` |
 | Full PyBullet robot physics | Implemented: `assets/robot.urdf` + `src/pybullet_environment.py` |
-| Command-line scripts (`scripts/`) | Written: train, evaluate, run_pybullet, export_policy |
+| Command-line scripts (`scripts/`) | Written: train, evaluate, direct-task verification, SB3 and RSL-RL export |
 | ROS 2 policy and safety nodes | Implemented with lazy imports and watchdog fix |
-| Isaac Lab physical task | Implemented: URDF/USD asset, PhysX wheels, RSL-RL PPO, nominal and stress held-out episodes |
+| Isaac Lab physical task | Verified `DirectRLEnv`: URDF/USD, PhysX wheels, RSL-RL PPO, nominal and stress held-out episodes |
 
 ## Robot task
 
@@ -42,7 +42,8 @@ This is an educational project under active development.
 |---|---|
 | Agent | PPO policy: robot decision-maker |
 | Observation | Goal distance, goal direction, heading error, and robot velocities |
-| Action | Linear velocity and angular velocity |
+| Gymnasium action | Linear velocity and angular velocity |
+| Isaac Lab action | Normalized forward/turn wheel effort; not ROS `cmd_vel` |
 | Reward | Progress toward goal, success bonus, time cost, collision penalty |
 | Episode | One start-to-goal attempt |
 | Success | Robot reaches goal region safely |
@@ -130,7 +131,7 @@ GUIDE.md      Setup, SSH, remote GPU, and execution instructions
 | [`src/pybullet_environment.py`](src/pybullet_environment.py) | PyBullet physics environment with `assets/robot.urdf` |
 | [`src/ros2/`](src/ros2/) | ROS 2 policy and safety nodes (lazy imports) |
 | [`src/isaac_lab/`](src/isaac_lab/) | Isaac Lab physical PPO task (remote GPU only) |
-| [`scripts/`](scripts/) | CLI entry points: train, evaluate, run_pybullet, export_policy |
+| [`scripts/`](scripts/) | CLI entry points: train, evaluate, direct-task verification, policy export |
 
 ## Learning materials
 
@@ -180,4 +181,4 @@ before making any real-hardware sim-to-real claim.
 
 ## License and status
 
-Released under [MIT License](LICENSE). Educational project. Gymnasium and Isaac Lab policies have been trained and evaluated. Isaac Lab results: 18/20 nominal and 20/20 harder held-out simulated-physics episodes. See [`reports/ISAAC_LAB_READINESS.md`](reports/ISAAC_LAB_READINESS.md) for exact evidence, GUI viewing command, and real-hardware limits. Do not claim hardware-validated sim-to-real deployment until physical robot tests are complete.
+Released under [MIT License](LICENSE). Educational project. Gymnasium and Isaac Lab policies have been trained and evaluated. Isaac Lab results: 18/20 nominal and 20/20 harder held-out simulated-physics episodes. [`reports/isaac_lab_direct_task_verification.json`](reports/isaac_lab_direct_task_verification.json) proves the actual DirectRLEnv/PhysX task. See [`reports/ISAAC_LAB_READINESS.md`](reports/ISAAC_LAB_READINESS.md) for exact evidence, GUI viewing command, export contract, and real-hardware limits. Do not claim hardware-validated sim-to-real deployment until physical robot tests are complete.

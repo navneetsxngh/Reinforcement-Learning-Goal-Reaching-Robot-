@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.metadata as metadata
 import json
 import sys
 import traceback
@@ -82,26 +81,23 @@ def _json_tensor(value: torch.Tensor) -> list[Any]:
 def _load_policy(
     env: DiffDriveGoalEnv, checkpoint: Path, policy_steps: int
 ) -> dict[str, object]:
-    """Load exact RSL-RL runner shape used by evaluator; record inference proof."""
+    """Load checkpoint actor and record deterministic finite inference proof.
+
+    Uses the standalone exporter reconstruction instead of opening a second
+    RSL-RL runner.  This avoids a duplicate Isaac Kit/Fabric context while the
+    environment already proves the actual DirectRLEnv physics path.
+    """
     if not checkpoint.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
     if policy_steps < 1:
         raise ValueError("policy_steps must be at least 1")
 
-    from rsl_rl.runners import OnPolicyRunner
-    from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
-    from src.isaac_lab.rsl_rl_goal_cfg import DiffDriveGoalPPORunnerCfg
+    from scripts.export_isaac_lab_policy import build_actor_from_checkpoint
 
-    runner_cfg = DiffDriveGoalPPORunnerCfg()
-    runner_cfg.device = str(env.cfg.sim.device)
-    runner_cfg = handle_deprecated_rsl_rl_cfg(runner_cfg, metadata.version("rsl-rl-lib"))
-    wrapped = RslRlVecEnvWrapper(env, clip_actions=runner_cfg.clip_actions)
-    runner = OnPolicyRunner(wrapped, runner_cfg.to_dict(), log_dir=None, device=runner_cfg.device)
-    runner.load(str(checkpoint))
-    policy = runner.get_inference_policy(device=env.device)
+    policy = build_actor_from_checkpoint(checkpoint).to(env.device).eval()
 
-    env.reset()
-    observations = wrapped.get_observations()
+    observations, _ = env.reset()
+    observations = observations["policy"]
     action_samples: list[list[float]] = []
     done_count = 0
     for _ in range(policy_steps):
@@ -115,12 +111,13 @@ def _load_policy(
             if not bool(torch.isfinite(policy_actions).all().item()):
                 raise RuntimeError("Loaded policy returned non-finite actions")
             action_samples.append(_json_tensor(policy_actions[0]))
-            observations, _, dones, _ = wrapped.step(policy_actions)
-            done_count += int(dones.sum().item())
-    # Wrapper owns no independent simulator state; caller closes env once.
+            next_observations, _, terminated, truncated, _ = env.step(policy_actions)
+            observations = next_observations["policy"]
+            done_count += int((terminated | truncated).sum().item())
     return {
         "requested": True,
         "checkpoint": str(checkpoint.resolve()),
+        "loader": "standalone actor reconstruction from RSL-RL actor_state_dict",
         "loaded": True,
         "policy_steps": policy_steps,
         "action_shape": [env.num_envs, env.cfg.action_space],

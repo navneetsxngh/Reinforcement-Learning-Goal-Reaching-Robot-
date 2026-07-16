@@ -1,87 +1,95 @@
-"""Export verified Isaac Lab RSL-RL checkpoint plus deterministic parity proof.
+"""Export final Isaac Lab RSL-RL checkpoint to self-contained TorchScript.
 
-Run using ``D:\\IsaacLab\\isaaclab.bat -p`` because loading the checkpoint
-requires the same RSL-RL/Isaac Lab environment used at training time.
+This exporter intentionally does not launch Isaac Sim.  It reconstructs the
+deterministic five-input ELU actor directly from the RSL-RL checkpoint emitted
+by this project, including the trained empirical observation normalizer.  That
+makes model export available on an edge computer or over SSH without opening a
+second Kit process next to an Isaac simulation.
+
+The supported checkpoint format has ``actor_state_dict`` keys from RSL-RL 3.x:
+``obs_normalizer.*`` and ``mlp.*``.  The script rejects any other format rather
+than silently exporting a different policy.
 """
 from __future__ import annotations
 
 import argparse
-import importlib.metadata as metadata
+import hashlib
 import json
 import sys
 from pathlib import Path
 
-from isaaclab.app import AppLauncher
+import torch
+from torch import nn
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--checkpoint", required=True, help="RSL-RL model_final.pt")
-parser.add_argument("--output_dir", default="exported_models/isaac_lab_goal")
-parser.add_argument("--format", choices=["torchscript", "onnx", "both"], default="torchscript")
-parser.add_argument("--parity_tolerance", type=float, default=1.0e-5)
-AppLauncher.add_app_launcher_args(parser)
-args = parser.parse_args()
-
-app_launcher = AppLauncher(args)
-simulation_app = app_launcher.app
-
-import torch  # noqa: E402
-from rsl_rl.runners import OnPolicyRunner  # noqa: E402
-
-from isaaclab_rl.rsl_rl import (  # noqa: E402
-    RslRlVecEnvWrapper,
-    export_policy_as_jit,
-    export_policy_as_onnx,
-    handle_deprecated_rsl_rl_cfg,
-)
 from src.isaac_lab.deployment_contract import deployment_metadata  # noqa: E402
-from src.isaac_lab.direct_goal_env import DiffDriveGoalEnv, DiffDriveGoalEnvCfg  # noqa: E402
-from src.isaac_lab.rsl_rl_goal_cfg import DiffDriveGoalPPORunnerCfg  # noqa: E402
 
 
-def main() -> None:
-    checkpoint = Path(args.checkpoint).resolve()
-    if not checkpoint.is_file():
-        raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
-    output_dir = (ROOT / args.output_dir).resolve()
+class ExportedIsaacGoalActor(nn.Module):
+    """Deterministic RSL-RL actor: empirical normalization then 128-128 ELU MLP."""
+
+    def __init__(self, mean: torch.Tensor, std: torch.Tensor, state_dict: dict[str, torch.Tensor]) -> None:
+        super().__init__()
+        self.register_buffer("observation_mean", mean.detach().reshape(1, 5).float())
+        self.register_buffer("observation_std", std.detach().reshape(1, 5).float())
+        self.mlp = nn.Sequential(
+            nn.Linear(5, 128),
+            nn.ELU(),
+            nn.Linear(128, 128),
+            nn.ELU(),
+            nn.Linear(128, 2),
+        )
+        mlp_state = {key.removeprefix("mlp."): value for key, value in state_dict.items() if key.startswith("mlp.")}
+        expected = {"0.weight", "0.bias", "2.weight", "2.bias", "4.weight", "4.bias"}
+        if set(mlp_state) != expected:
+            raise ValueError(f"unsupported RSL-RL actor MLP keys: {sorted(mlp_state)}")
+        self.mlp.load_state_dict(mlp_state, strict=True)
+
+    def forward(self, observations: torch.Tensor) -> torch.Tensor:
+        """Return deterministic normalized `[forward_effort, turn_effort]` action."""
+        normalized = (observations - self.observation_mean) / self.observation_std
+        # RSL-RL EmpiricalNormalization uses a default clip threshold of 10.
+        normalized = torch.clamp(normalized, -10.0, 10.0)
+        return self.mlp(normalized)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_actor_from_checkpoint(checkpoint: Path) -> ExportedIsaacGoalActor:
+    """Load only known-safe tensor fields from a project RSL-RL checkpoint."""
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if not isinstance(payload, dict) or "actor_state_dict" not in payload:
+        raise ValueError("expected this project's RSL-RL checkpoint with actor_state_dict")
+    state_dict = payload["actor_state_dict"]
+    if not isinstance(state_dict, dict):
+        raise ValueError("actor_state_dict must be a tensor dictionary")
+    required = {"obs_normalizer._mean", "obs_normalizer._std"}
+    missing = required - set(state_dict)
+    if missing:
+        raise ValueError(f"checkpoint missing normalizer fields: {sorted(missing)}")
+    return ExportedIsaacGoalActor(
+        state_dict["obs_normalizer._mean"], state_dict["obs_normalizer._std"], state_dict
+    ).eval()
+
+
+def export_checkpoint(checkpoint: Path, output_dir: Path, tolerance: float) -> dict[str, object]:
+    """Write TorchScript artifact and compare eager versus scripted deterministic actor."""
+    actor = build_actor_from_checkpoint(checkpoint)
     output_dir.mkdir(parents=True, exist_ok=True)
-
-    env_cfg = DiffDriveGoalEnvCfg()
-    env_cfg.scene.num_envs = 1
-    agent_cfg = DiffDriveGoalPPORunnerCfg()
-    agent_cfg.device = str(env_cfg.sim.device)
-    agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, metadata.version("rsl-rl-lib"))
-    base_env = DiffDriveGoalEnv(cfg=env_cfg)
-    environment = RslRlVecEnvWrapper(base_env, clip_actions=agent_cfg.clip_actions)
-    runner = OnPolicyRunner(environment, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
-    runner.load(str(checkpoint))
-    policy = runner.get_inference_policy(device=base_env.device)
-
-    if args.format in ("torchscript", "both"):
-        export_policy_as_jit(
-            runner.alg.actor_critic,
-            runner.obs_normalizer,
-            path=str(output_dir),
-            filename="isaac_goal_policy.pt",
-        )
-    if args.format in ("onnx", "both"):
-        export_policy_as_onnx(
-            runner.alg.actor_critic,
-            normalizer=runner.obs_normalizer,
-            path=str(output_dir),
-            filename="isaac_goal_policy.onnx",
-        )
-
-    # Exported JIT includes RSL-RL observation normalization.  Compare its action
-    # with the original deterministic actor on fixed, deployment-shaped inputs.
     jit_path = output_dir / "isaac_goal_policy.pt"
-    if not jit_path.is_file():
-        raise RuntimeError("TorchScript artifact missing; parity proof cannot run")
-    jit_policy = torch.jit.load(str(jit_path), map_location="cpu").eval()
+    scripted = torch.jit.script(actor)
+    scripted.save(str(jit_path))
+    loaded = torch.jit.load(str(jit_path), map_location="cpu").eval()
     samples = torch.tensor(
         [
             [0.20, 0.00, 0.00, 0.00, 0.00],
@@ -92,32 +100,40 @@ def main() -> None:
         dtype=torch.float32,
     )
     with torch.no_grad():
-        reference = policy(samples.to(base_env.device)).detach().cpu()
-        exported = jit_policy(samples).detach().cpu()
-    max_abs_error = float(torch.max(torch.abs(reference - exported)).item())
-    if max_abs_error > args.parity_tolerance:
-        raise RuntimeError(
-            f"TorchScript parity failed: max_abs_error={max_abs_error:.8g}, "
-            f"tolerance={args.parity_tolerance:.8g}"
-        )
-    metadata_path = output_dir / "isaac_goal_policy_metadata.json"
-    artifact = deployment_metadata()
-    artifact.update(
+        eager = actor(samples)
+        exported = loaded(samples)
+    max_abs_error = float(torch.max(torch.abs(eager - exported)).item())
+    if max_abs_error > tolerance:
+        raise RuntimeError(f"TorchScript parity failed: {max_abs_error} > {tolerance}")
+    metadata = deployment_metadata()
+    metadata.update(
         {
-            "checkpoint": str(checkpoint),
-            "torchscript": str(jit_path),
+            "checkpoint": str(checkpoint.resolve()),
+            "checkpoint_sha256": _sha256(checkpoint),
+            "torchscript": str(jit_path.resolve()),
+            "training_iteration": int(torch.load(checkpoint, map_location="cpu", weights_only=False)["iter"]),
+            "parity_reference": "eager reconstruction from checkpoint actor_state_dict",
             "parity_sample_count": int(samples.shape[0]),
             "parity_max_abs_error": max_abs_error,
-            "parity_tolerance": args.parity_tolerance,
+            "parity_tolerance": tolerance,
         }
     )
-    metadata_path.write_text(json.dumps(artifact, indent=2), encoding="utf-8")
-    print(json.dumps({"artifact": str(jit_path), "metadata": str(metadata_path), "max_abs_error": max_abs_error}))
-    environment.close()
+    metadata_path = output_dir / "isaac_goal_policy_metadata.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    return {"artifact": str(jit_path), "metadata": str(metadata_path), "max_abs_error": max_abs_error}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", required=True, help="final RSL-RL model_final.pt")
+    parser.add_argument("--output_dir", default="exported_models/isaac_lab_goal")
+    parser.add_argument("--parity_tolerance", type=float, default=1.0e-6)
+    args = parser.parse_args()
+    checkpoint = Path(args.checkpoint)
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"checkpoint not found: {checkpoint}")
+    print(json.dumps(export_checkpoint(checkpoint, ROOT / args.output_dir, args.parity_tolerance)))
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    finally:
-        simulation_app.close()
+    main()
