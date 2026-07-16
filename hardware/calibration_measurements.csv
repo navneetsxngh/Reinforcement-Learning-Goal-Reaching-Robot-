@@ -1,0 +1,1 @@
+run_id,command_linear_mps,command_angular_rad_s,measured_linear_mps,measured_angular_rad_s,command_to_motion_latency_s,position_error_m,yaw_error_rad,wheel_radius_m,wheel_separation_m,payload_kg,battery_voltage

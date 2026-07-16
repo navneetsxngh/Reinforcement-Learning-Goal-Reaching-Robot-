@@ -1,0 +1,75 @@
+# Project metadata and tool configuration for the RL goal-reaching robot.
+#
+# This file does NOT trigger an install by itself; dependencies are listed in
+# requirements.txt (and requirements-isaac.txt for the remote GPU stack). The
+# [tool.*] sections configure pytest and ruff for when the user runs them later.
+#
+# Python 3.12 compatible (uses `from __future__ import annotations` and PEP 604
+# unions everywhere in src/, so it also imports on 3.10+).
+
+[project]
+name = "rl-goal-robot"
+version = "0.1.0"
+description = "Beginner-friendly reinforcement learning for a 2D differential-drive goal-reaching robot."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Project Author" }]
+keywords = ["reinforcement-learning", "robotics", "gymnasium", "ppo", "pybullet"]
+# Runtime dependencies are intentionally NOT pinned here; see requirements.txt.
+# Heavy optional stacks (pybullet, rclpy, Isaac Lab) are NOT listed because they
+# are optional / platform-specific / non-pip.
+dependencies = [
+    "numpy>=1.24",
+    "matplotlib>=3.7",
+    "gymnasium>=0.29",
+]
+
+[project.optional-dependencies]
+# `pip install -e .[train]` adds the training stack (also covered by requirements.txt).
+train = [
+    "stable-baselines3>=2.2",
+    "torch>=2.1",
+    "tensorboard>=2.14",
+]
+pybullet = ["pybullet>=3.2"]
+dev = ["pytest>=8.0", "ruff>=0.4"]
+
+[project.scripts]
+# Convenience entry points (also runnable as `python -m scripts.<name>`).
+rl-train = "scripts.train:main"
+rl-evaluate = "scripts.evaluate:main"
+rl-run-pybullet = "scripts.run_pybullet:main"
+rl-export-policy = "scripts.export_policy:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+# Discover the `src` and `scripts` packages; ignore venvs and data dirs.
+where = ["."]
+include = ["src*", "scripts*"]
+exclude = ["RLenv*", "tests*", "build*", "tmp*"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra"
+# Tests that import optional heavy deps should skip, not error, when absent.
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["RLenv", "build", "tmp", "notebooks", "Notebooks"]
+
+[tool.ruff.lint]
+# Beginner-friendly default rule set: pyflakes + pycodestyle + import order.
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]  # line length handled by formatter; keep long docstrings readable
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "scripts"]

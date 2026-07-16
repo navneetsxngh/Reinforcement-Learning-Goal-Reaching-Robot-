@@ -1,0 +1,24 @@
+{
+  "framework": "Isaac Lab 2.3.2 + Isaac Sim 5.1 + RSL-RL",
+  "task": "physical differential-drive goal reaching",
+  "seed": 20260716,
+  "num_envs": 32,
+  "max_iterations": 400,
+  "steps_per_env_per_iteration": 48,
+  "total_environment_steps": 614400,
+  "elapsed_seconds": 260.6155632,
+  "final_checkpoint": "C:\\Users\\dhira\\rl-goal-reaching\\logs\\isaac_lab_rsl_rl\\diff_drive_goal_isaac_lab\\2026-07-16_15-31-44\\model_final.pt",
+  "domain_randomization": {
+    "motor_strength": [
+      0.8,
+      1.2
+    ],
+    "independent_wheel_motor_gains": true,
+    "action_lag_alpha": [
+      0.55,
+      0.75
+    ],
+    "observation_noise_std": 0.007,
+    "observation_bias_std": 0.01
+  }
+}
