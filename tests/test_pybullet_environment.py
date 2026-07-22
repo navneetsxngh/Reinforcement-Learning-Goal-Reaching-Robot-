@@ -25,11 +25,10 @@ def test_spaces_match_base_env():
     env = PyBulletGoalEnv()
     assert env.observation_space.shape == (5,)
     assert env.action_space.shape == (2,)
-    # Action limits from spec: v in [-0.5,0.5], omega in [-1,1].
-    assert np.isclose(env.action_space.low[0], -0.5)
-    assert np.isclose(env.action_space.high[0], 0.5)
-    assert np.isclose(env.action_space.low[1], -1.0)
-    assert np.isclose(env.action_space.high[1], 1.0)
+    assert np.isclose(env.action_space.low[0], -1.2)
+    assert np.isclose(env.action_space.high[0], 1.2)
+    assert np.isclose(env.action_space.low[1], -2.5)
+    assert np.isclose(env.action_space.high[1], 2.5)
 
 
 def test_observation_context_matches_arena_and_robot():
@@ -70,9 +69,9 @@ def test_action_validation_raises_on_wrong_size():
 
 
 def test_urdf_path_default_points_to_assets():
-    """Default PyBulletConfig points at assets/robot.urdf (now a real file)."""
+    """Default PyBulletConfig points at the canonical AMR4WD URDF."""
     cfg = PyBulletConfig()
-    assert cfg.urdf_path == "assets/robot.urdf"
+    assert cfg.urdf_path == "assets/amr4wd_research_platform.urdf"
 
 
 def test_substeps_computed_from_dt_and_time_step():
@@ -99,9 +98,9 @@ def test_reset_and_step_run_with_pybullet():
     pytest.importorskip("pybullet")
     from pathlib import Path
 
-    urdf = Path("assets/robot.urdf")
+    urdf = Path("assets/amr4wd_research_platform.urdf")
     if not urdf.exists():
-        pytest.skip("assets/robot.urdf not found")
+        pytest.skip("canonical AMR4WD URDF not found")
 
     env = PyBulletGoalEnv(render_mode=None)
     obs, info = env.reset(seed=0)

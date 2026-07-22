@@ -1,4 +1,4 @@
-"""Differential-drive kinematics for the RL goal-reaching robot.
+"""Equivalent left/right skid-steer kinematics for the four-wheel AMR.
 
 Chapter 4 (forward/inverse kinematics) and Chapter 5 (pose integration)
 turned into reusable, tested functions. No RL dependency here.
@@ -12,7 +12,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class RobotParams:
-    """Physical + control limits for the differential-drive robot.
+    """Physical + control limits for the canonical AMR4WD robot.
 
     Attributes:
         r: wheel radius in meters.
@@ -22,11 +22,11 @@ class RobotParams:
         omega_max: max angular velocity in rad/s (action limit).
     """
 
-    r: float = 0.05
-    L: float = 0.30
+    r: float = 0.13
+    L: float = 0.47
     dt: float = 0.05
-    v_max: float = 0.5
-    omega_max: float = 1.0
+    v_max: float = 1.2
+    omega_max: float = 2.5
 
 
 def normalize_angle(theta: float) -> float:
@@ -85,7 +85,7 @@ def body_to_wheel(
 def step_pose(
     state: np.ndarray, v: float, omega: float, dt: float
 ) -> np.ndarray:
-    """Integrate one time step of differential-drive motion.
+    """Integrate one planar time step of the AMR skid-steer approximation.
 
     Inputs:
         state: np.ndarray shape (3,) = [x, y, theta] (meters, radians).

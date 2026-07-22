@@ -15,8 +15,8 @@ def _row(index: int) -> dict[str, str]:
         "command_to_motion_latency_s": "0.08",
         "position_error_m": "0.02",
         "yaw_error_rad": "0.03",
-        "wheel_radius_m": "0.05",
-        "wheel_separation_m": "0.30",
+        "wheel_radius_m": "0.13",
+        "wheel_separation_m": "0.47",
         "payload_kg": "0.0",
         "battery_voltage": "12.0",
     }

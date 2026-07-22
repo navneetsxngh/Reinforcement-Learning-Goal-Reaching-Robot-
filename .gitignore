@@ -57,7 +57,12 @@ exports/
 
 # ===== Local scratch / generated artifacts =====
 tmp/
-artifacts/
+artifacts/*
+!artifacts/evaluation/
+artifacts/evaluation/*
+!artifacts/evaluation/README.md
+!artifacts/evaluation/*.json
+!artifacts/evaluation/*.csv
 
 # ===== OS / editor cruft =====
 .DS_Store

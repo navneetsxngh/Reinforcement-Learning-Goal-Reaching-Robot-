@@ -9,8 +9,8 @@ integration formula.
 PyBullet is imported lazily (only when the physics server connects on the first
 reset), so this module can be imported and unit-tested without pybullet installed.
 
-Robot model: assets/robot.urdf (two driven wheels + a passive caster). Wheel
-joints are named left_wheel_joint / right_wheel_joint. The RL action
+Robot model: assets/amr4wd_research_platform.urdf, the same four-wheel AMR used
+by Isaac Sim. The RL action
 [linear_velocity, angular_velocity] is converted to wheel angular velocities with
 src.kinematics.body_to_wheel and applied as velocity-control targets on those
 joints.
@@ -125,8 +125,8 @@ class PyBulletGoalEnv(gym.Env):
         self._robot_id: int | None = None  # loaded robot body id
         self._plane_id: int | None = None  # ground plane body id
         self._wall_ids: list[int] = []  # arena wall body ids (for collision checks)
-        self._left_joint: int | None = None  # left wheel joint index
-        self._right_joint: int | None = None  # right wheel joint index
+        self._left_joints: list[int] = []
+        self._right_joints: list[int] = []
         self._connected: bool = False
 
         # Episode / motion state.
@@ -172,16 +172,16 @@ class PyBulletGoalEnv(gym.Env):
         if not urdf_path.exists():
             raise FileNotFoundError(
                 f"robot URDF not found at {urdf_path}. "
-                "Create assets/robot.urdf (see GUIDE.md) before running."
+                "The canonical AMR4WD URDF should be checked into assets/."
             )
         self._robot_id = p.loadURDF(
             str(urdf_path),
-            basePosition=[0.0, 0.0, 0.05],
+            basePosition=[0.0, 0.0, 0.23],
             physicsClientId=self._client,
         )
 
         # Locate the wheel joints by name so we can drive them with velocity control.
-        self._left_joint, self._right_joint = self._find_wheel_joints(p)
+        self._left_joints, self._right_joints = self._find_wheel_joints(p)
 
         # Optional friction randomization: vary wheel lateral friction per episode.
         if self.dr_config.enable_friction_variation:
@@ -229,27 +229,26 @@ class PyBulletGoalEnv(gym.Env):
                                            physicsClientId=self._client))
         return walls
 
-    def _find_wheel_joints(self, p: Any) -> tuple[int, int]:
-        """Find left_wheel_joint and right_wheel_joint indices on the loaded robot.
+    def _find_wheel_joints(self, p: Any) -> tuple[list[int], list[int]]:
+        """Find all four AMR wheel-joint indices by exact URDF names.
 
         PyBullet numbers joints in URDF order; we match by name so the URDF layout
         can change without breaking this env.
         """
         n_joints = p.getNumJoints(self._robot_id, physicsClientId=self._client)
-        left = right = None
+        joint_ids: dict[str, int] = {}
         for j in range(n_joints):
             info = p.getJointInfo(self._robot_id, j, physicsClientId=self._client)
             name = info[1].decode("utf-8")
-            if name == "left_wheel_joint":
-                left = j
-            elif name == "right_wheel_joint":
-                right = j
-        if left is None or right is None:
+            joint_ids[name] = j
+        left_names = ("front_left_wheel_joint", "rear_left_wheel_joint")
+        right_names = ("front_right_wheel_joint", "rear_right_wheel_joint")
+        missing = [name for name in (*left_names, *right_names) if name not in joint_ids]
+        if missing:
             raise RuntimeError(
-                "could not find left_wheel_joint/right_wheel_joint in the URDF; "
-                "check assets/robot.urdf joint names."
+                f"AMR4WD URDF is missing wheel joints: {missing}"
             )
-        return left, right
+        return [joint_ids[name] for name in left_names], [joint_ids[name] for name in right_names]
 
     def _apply_friction_variation(self, p: Any) -> None:
         """Randomize wheel lateral friction for domain randomization.
@@ -262,7 +261,7 @@ class PyBulletGoalEnv(gym.Env):
         scale = 1.0 + float(self._rng.uniform(-self.dr_config.friction_range,
                                               self.dr_config.friction_range))
         lateral_friction = max(0.05, scale)  # keep friction physically sane
-        for joint in (self._left_joint, self._right_joint):
+        for joint in (*self._left_joints, *self._right_joints):
             p.changeDynamics(
                 self._robot_id, joint,
                 lateralFriction=lateral_friction,
@@ -283,10 +282,10 @@ class PyBulletGoalEnv(gym.Env):
         # PyBullet uses a quaternion for orientation; yaw about z = theta.
         orn = p.getQuaternionFromEuler([0.0, 0.0, theta])
         p.resetBasePositionAndOrientation(
-            self._robot_id, [x, y, 0.05], orn, physicsClientId=self._client
+            self._robot_id, [x, y, 0.23], orn, physicsClientId=self._client
         )
         # Stop the wheels so the episode starts from rest.
-        for joint in (self._left_joint, self._right_joint):
+        for joint in (*self._left_joints, *self._right_joints):
             p.setJointMotorControl2(
                 self._robot_id, joint, p.VELOCITY_CONTROL, targetVelocity=0.0,
                 force=0.0, physicsClientId=self._client,
@@ -431,14 +430,16 @@ class PyBulletGoalEnv(gym.Env):
         w_left, w_right = body_to_wheel(v_cmd, omega_cmd, self.robot.r, self.robot.L)
 
         # 4. Drive the wheels with velocity control and step the simulator.
-        p.setJointMotorControl2(
-            self._robot_id, self._left_joint, p.VELOCITY_CONTROL,
-            targetVelocity=w_left, force=1.5, physicsClientId=self._client,
-        )
-        p.setJointMotorControl2(
-            self._robot_id, self._right_joint, p.VELOCITY_CONTROL,
-            targetVelocity=w_right, force=1.5, physicsClientId=self._client,
-        )
+        for joint in self._left_joints:
+            p.setJointMotorControl2(
+                self._robot_id, joint, p.VELOCITY_CONTROL,
+                targetVelocity=w_left, force=18.0, physicsClientId=self._client,
+            )
+        for joint in self._right_joints:
+            p.setJointMotorControl2(
+                self._robot_id, joint, p.VELOCITY_CONTROL,
+                targetVelocity=w_right, force=18.0, physicsClientId=self._client,
+            )
         for _ in range(self._substeps):
             p.stepSimulation(physicsClientId=self._client)
 
@@ -466,7 +467,7 @@ class PyBulletGoalEnv(gym.Env):
 
         # On collision or goal, stop the wheels so the episode ends cleanly.
         if terminated:
-            for joint in (self._left_joint, self._right_joint):
+            for joint in (*self._left_joints, *self._right_joints):
                 p.setJointMotorControl2(
                     self._robot_id, joint, p.VELOCITY_CONTROL, targetVelocity=0.0,
                     force=0.0, physicsClientId=self._client,

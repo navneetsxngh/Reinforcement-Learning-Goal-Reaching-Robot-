@@ -3,6 +3,7 @@
 Subscribes to:
     /odom           (nav_msgs/Odometry)      - robot pose + twist.
     /goal_pose      (geometry_msgs/PoseStamped) - goal position.
+    /scan           (sensor_msgs/LaserScan)  - obstacle ranges.
     /emergency_stop (std_msgs/Bool)          - hard stop flag.
 
 Publishes:
@@ -13,10 +14,10 @@ this node never bypasses clipping or the e-stop. It does, however, short-circuit
 to a zero command when /emergency_stop is True, so the robot stops even before
 the safety node republishes.
 
-For legacy SB3 policies, observation is built with ``src.observations``.  For
-the verified Isaac RSL-RL policy, this module uses the separate exact Isaac
-contract.  The RSL-RL output is normalized wheel effort, not ``cmd_vel``; it is
-therefore rejected by default rather than silently publishing unsafe commands.
+For the educational planar SB3 policy, observation is built with
+``src.observations``. For the verified Isaac RSL-RL policy, this module uses the
+separate exact Isaac contract. Both backends ultimately produce a physical body
+twist ``[linear_velocity_mps, angular_velocity_radps]`` for ``/cmd_vel``.
 
 rclpy and the message packages are imported lazily so this file imports without
 ROS 2 installed (useful for tests and notebook inspection).
@@ -29,7 +30,13 @@ import numpy as np
 
 from ..config import EnvConfig, RobotParams
 from ..observations import ObservationContext, build_observation
-from ..isaac_lab.deployment_contract import build_isaac_goal_observation
+from ..isaac_lab.deployment_contract import (
+    ACTION_CONTRACT_VERSION,
+    DEFAULT_AMR4WD_POLICY_CONTRACT,
+    build_amr4wd_navigation_observation,
+    normalized_action_to_body_twist,
+    validate_exported_policy_metadata,
+)
 
 
 def _require_rclpy() -> Any:
@@ -76,6 +83,7 @@ class PolicyNode:
         goal_topic: str = "/goal_pose",
         cmd_vel_topic: str = "/cmd_vel",
         estop_topic: str = "/emergency_stop",
+        scan_topic: str = "/scan",
         env_config: EnvConfig | None = None,
         robot_params: RobotParams | None = None,
         control_dt: float = 0.05,
@@ -84,6 +92,7 @@ class PolicyNode:
         self.goal_topic = goal_topic
         self.cmd_vel_topic = cmd_vel_topic
         self.estop_topic = estop_topic
+        self.scan_topic = scan_topic
         self.control_dt = float(control_dt)
 
         env_config = env_config or EnvConfig()
@@ -97,23 +106,27 @@ class PolicyNode:
 
         self.model: Any = None
         self.model_backend: str | None = None
+        self.policy_metadata: dict[str, object] | None = None
+        self.action_contract_version = ACTION_CONTRACT_VERSION
         # Latest robot state from /odom: [x, y, theta] plus body velocities.
         self._latest_odom: np.ndarray = np.zeros(3, dtype=np.float64)
         self._v: float = 0.0
         self._omega: float = 0.0
         self._latest_goal: np.ndarray = np.zeros(2, dtype=np.float64)
+        self._normalized_ranges = np.ones(
+            DEFAULT_AMR4WD_POLICY_CONTRACT.range_count, dtype=np.float64
+        )
         self._estop_active: bool = False
         self._node: Any = None  # rclpy Node, created in init_node()
         self._pub: Any = None  # /cmd_vel publisher
         self._twist_cls: Any = None  # cached Twist message class
 
-    def load_model(self, model_path: str, *, allow_isaac_effort_output: bool = False) -> None:
+    def load_model(self, model_path: str) -> None:
         """Load SB3 ``.zip`` or exported Isaac RSL-RL TorchScript ``.pt``.
 
-        ``allow_isaac_effort_output`` stays false by default.  The Isaac policy
-        emits normalized wheel effort, so a caller must explicitly acknowledge
-        that ``compute_isaac_wheel_efforts`` will be used with a calibrated
-        motor-controller path.  It must never be silently sent to ``/cmd_vel``.
+        Isaac actor outputs follow ``ACTION_CONTRACT_VERSION``: normalized body
+        ``[linear_velocity, angular_velocity]``. They are scaled to physical SI
+        units before publication, exactly once, by the deployment contract.
         """
         from pathlib import Path
 
@@ -121,10 +134,15 @@ class PolicyNode:
         if suffix == ".pt":
             import torch
 
+            policy_metadata = validate_exported_policy_metadata(model_path)
+            expected_dt = float(policy_metadata["control_dt_s"])
+            if not np.isclose(self.control_dt, expected_dt, atol=1.0e-9, rtol=0.0):
+                raise ValueError(
+                    f"policy control_dt mismatch: expected {expected_dt}, received {self.control_dt}"
+                )
             self.model = torch.jit.load(model_path, map_location="cpu").eval()
             self.model_backend = "isaac_rsl_torchscript"
-            if not allow_isaac_effort_output:
-                return
+            self.policy_metadata = policy_metadata
         else:
             from stable_baselines3 import PPO
 
@@ -147,11 +165,12 @@ class PolicyNode:
 
     def build_isaac_observation(self) -> np.ndarray:
         """Build exact no-noise inference observation for exported Isaac policy."""
-        return build_isaac_goal_observation(
+        return build_amr4wd_navigation_observation(
             pose_xy_yaw=self._latest_odom,
             goal_xy=self._latest_goal,
             linear_velocity_mps=self._v,
             angular_velocity_radps=self._omega,
+            normalized_ranges=self._normalized_ranges,
         )
 
     def compute_command(self) -> np.ndarray:
@@ -166,33 +185,18 @@ class PolicyNode:
         if self.model is None:
             raise RuntimeError("call load_model(path) before computing commands")
         if self.model_backend == "isaac_rsl_torchscript":
-            raise RuntimeError(
-                "Isaac RSL-RL policy emits normalized wheel effort, not cmd_vel. "
-                "Use compute_isaac_wheel_efforts with a calibrated low-level controller."
-            )
+            import torch
+
+            observation = self.build_isaac_observation()
+            with torch.no_grad():
+                action = self.model(
+                    torch.as_tensor(observation, dtype=torch.float32).unsqueeze(0)
+                )
+            normalized_action = action.detach().cpu().numpy().ravel()
+            return normalized_action_to_body_twist(normalized_action).astype(np.float64)
         obs = self.build_observation()
         action, _ = self.model.predict(obs, deterministic=True)
         return np.asarray(action, dtype=np.float64).ravel()
-
-    def compute_isaac_wheel_efforts(self) -> np.ndarray:
-        """Run exported Isaac policy and return calibrated-controller input.
-
-        Output units are Nm-equivalent left/right effort targets.  This is a
-        pure policy-side conversion; hardware enabling still requires e-stop,
-        watchdog, current limits, and measured motor calibration.
-        """
-        if self._estop_active:
-            return np.zeros(2, dtype=np.float64)
-        if self.model is None or self.model_backend != "isaac_rsl_torchscript":
-            raise RuntimeError("load an exported Isaac RSL-RL .pt policy first")
-        import torch
-
-        from ..isaac_lab.deployment_contract import normalized_action_to_wheel_efforts_nm
-
-        observation = self.build_isaac_observation()
-        with torch.no_grad():
-            action = self.model(torch.as_tensor(observation, dtype=torch.float32).unsqueeze(0))
-        return normalized_action_to_wheel_efforts_nm(action.detach().cpu().numpy().ravel()).astype(np.float64)
 
     # ----- ROS 2 callbacks -------------------------------------------------
 
@@ -214,6 +218,16 @@ class PolicyNode:
         """Store the e-stop flag. Called by the /emergency_stop subscription."""
         self._estop_active = bool(active)
 
+    def on_ranges(self, ranges_m: Any) -> None:
+        """Store eight front-counter-clockwise ranges normalized to policy limits."""
+        values = np.asarray(ranges_m, dtype=np.float64).ravel()
+        expected = DEFAULT_AMR4WD_POLICY_CONTRACT.range_count
+        if values.size != expected:
+            raise ValueError(f"expected {expected} range values, received {values.size}")
+        maximum = DEFAULT_AMR4WD_POLICY_CONTRACT.range_sensor_max_m
+        values = np.nan_to_num(values, nan=maximum, posinf=maximum, neginf=0.0)
+        self._normalized_ranges = np.clip(values / maximum, 0.0, 1.0)
+
     # ----- ROS 2 wiring ----------------------------------------------------
 
     def init_node(self, node_name: str = "policy_node") -> None:
@@ -226,6 +240,7 @@ class PolicyNode:
         rclpy = _require_rclpy()
         from geometry_msgs.msg import PoseStamped, Twist  # type: ignore
         from nav_msgs.msg import Odometry  # type: ignore
+        from sensor_msgs.msg import LaserScan  # type: ignore
         from std_msgs.msg import Bool  # type: ignore
 
         if not rclpy.ok():
@@ -236,6 +251,7 @@ class PolicyNode:
         # Subscriptions: the lambda adapts each ROS message to a plain callback.
         self._node.create_subscription(Odometry, self.odom_topic, self._odom_cb, 10)
         self._node.create_subscription(PoseStamped, self.goal_topic, self._goal_cb, 10)
+        self._node.create_subscription(LaserScan, self.scan_topic, self._scan_cb, 10)
         self._node.create_subscription(Bool, self.estop_topic, self._estop_cb, 10)
         # Publisher for policy commands.
         self._pub = self._node.create_publisher(Twist, self.cmd_vel_topic, 10)
@@ -266,6 +282,17 @@ class PolicyNode:
         """Parse a Bool emergency-stop message and store the flag."""
         self.on_emergency_stop(bool(msg.data))
 
+    def _scan_cb(self, msg: Any) -> None:
+        """Sample LaserScan at eight robot-frame directions."""
+        ranges = np.asarray(msg.ranges, dtype=np.float64)
+        if ranges.size == 0 or float(msg.angle_increment) == 0.0:
+            return
+        directions = np.arange(8, dtype=np.float64) * (np.pi / 4.0)
+        directions = (directions + np.pi) % (2.0 * np.pi) - np.pi
+        indices = np.rint((directions - float(msg.angle_min)) / float(msg.angle_increment)).astype(int)
+        indices = np.clip(indices, 0, ranges.size - 1)
+        self.on_ranges(ranges[indices])
+
     def _timer_cb(self) -> None:
         """Control-loop tick: compute a command and publish it as a Twist.
 
@@ -273,9 +300,6 @@ class PolicyNode:
         the policy loads at startup).
         """
         if self.model is None or self._pub is None:
-            return
-        if self.model_backend == "isaac_rsl_torchscript":
-            # Do not leak effort actions into a velocity topic.
             return
         command = self.compute_command()
         twist = self._twist_cls()

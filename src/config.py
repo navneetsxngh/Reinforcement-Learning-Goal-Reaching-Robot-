@@ -170,15 +170,15 @@ class DomainRandomizationConfig:
 
 @dataclass(frozen=True)
 class PyBulletConfig:
-    """PyBullet simulator settings. URDF path is a placeholder (file not created yet).
+    """Optional PyBullet settings for the same AMR4WD URDF used by Isaac Sim.
 
     Attributes:
-        urdf_path: path to robot URDF (placeholder; create the file later).
+        urdf_path: path to the canonical AMR4WD robot URDF.
         time_step: physics step in seconds.
         gravity: vertical acceleration in m/s^2 (negative = downward).
     """
 
-    urdf_path: str = "assets/robot.urdf"
+    urdf_path: str = "assets/amr4wd_research_platform.urdf"
     time_step: float = 0.05
     gravity: float = -9.81
 

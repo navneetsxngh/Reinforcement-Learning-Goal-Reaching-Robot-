@@ -1,4 +1,4 @@
-"""Custom Gymnasium environment: differential-drive robot reaches a 2D goal.
+"""Educational planar approximation of the AMR4WD goal-reaching task.
 
 Observation (normalized, shape (5,)):
     [relative_goal_distance, relative_goal_bearing, heading_error,
@@ -39,7 +39,7 @@ from .safety import EmergencyStop, safe_command
 
 
 class GoalReachingEnv(gym.Env):
-    """Gymnasium environment for differential-drive goal reaching.
+    """Gymnasium environment for simplified AMR4WD goal reaching.
 
     Args:
         env_config: EnvConfig with arena size, step limit, thresholds.

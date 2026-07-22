@@ -1,8 +1,0 @@
-{
-  "collision_rate": 0.0,
-  "mean_episode_length": 133.65,
-  "mean_reward": 10.599672821296071,
-  "n_episodes": 20.0,
-  "path_efficiency": 0.9247617663943677,
-  "success_rate": 0.9
-}

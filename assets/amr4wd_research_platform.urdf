@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<!--
+  AMR4WD research platform.
+
+  Buildable visual and collision model for Isaac Sim / Isaac Lab.
+  Dimensions: 0.52 m long, 0.46 m wide, 0.37 m deck height including
+  sensor mast.  Four driven pneumatic-style wheels form a skid-steer base:
+  the two left wheels receive one effort and the two right wheels another.
+  Fixed links intentionally expose 2020/2040-style frame members, electronics,
+  cameras, LiDAR and antennas.  Sensor links are frames; Isaac Sim attaches
+  sensor models to those frames in a later task configuration.
+-->
+<robot name="amr4wd_research_platform">
+  <material name="aluminum"><color rgba="0.62 0.66 0.68 1"/></material>
+  <material name="black_anodized"><color rgba="0.035 0.040 0.048 1"/></material>
+  <material name="rubber"><color rgba="0.025 0.025 0.028 1"/></material>
+  <material name="rim"><color rgba="0.12 0.13 0.15 1"/></material>
+  <material name="electronics"><color rgba="0.07 0.09 0.11 1"/></material>
+  <material name="lidar"><color rgba="0.35 0.37 0.39 1"/></material>
+  <material name="camera"><color rgba="0.015 0.018 0.020 1"/></material>
+  <material name="antenna"><color rgba="0.02 0.02 0.02 1"/></material>
+
+  <!-- Root lower deck. Base-frame origin sits 0.23 m above ground on reset. -->
+  <link name="base_link">
+    <inertial><origin xyz="0 0 0"/><mass value="12.0"/><inertia ixx="0.26" ixy="0" ixz="0" iyy="0.33" iyz="0" izz="0.54"/></inertial>
+    <visual><origin xyz="0 0 0"/><geometry><box size="0.52 0.46 0.025"/></geometry><material name="black_anodized"/></visual>
+    <collision><origin xyz="0 0 0"/><geometry><box size="0.52 0.46 0.025"/></geometry></collision>
+  </link>
+
+  <!-- Wide four-wheel skid-steer drive. Continuous axle is Y for all wheels. -->
+  <joint name="front_left_wheel_joint" type="continuous"><parent link="base_link"/><child link="front_left_wheel"/><origin xyz="0.215 0.235 -0.100" rpy="0 0 0"/><axis xyz="0 1 0"/><limit effort="18" velocity="28"/></joint>
+  <link name="front_left_wheel"><inertial><mass value="1.35"/><inertia ixx="0.0093" ixy="0" ixz="0" iyy="0.0114" iyz="0" izz="0.0093"/></inertial><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry><material name="rubber"/></visual><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.083" length="0.074"/></geometry><material name="rim"/></visual><collision><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry></collision></link>
+  <joint name="front_right_wheel_joint" type="continuous"><parent link="base_link"/><child link="front_right_wheel"/><origin xyz="0.215 -0.235 -0.100" rpy="0 0 0"/><axis xyz="0 1 0"/><limit effort="18" velocity="28"/></joint>
+  <link name="front_right_wheel"><inertial><mass value="1.35"/><inertia ixx="0.0093" ixy="0" ixz="0" iyy="0.0114" iyz="0" izz="0.0093"/></inertial><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry><material name="rubber"/></visual><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.083" length="0.074"/></geometry><material name="rim"/></visual><collision><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry></collision></link>
+  <joint name="rear_left_wheel_joint" type="continuous"><parent link="base_link"/><child link="rear_left_wheel"/><origin xyz="-0.215 0.235 -0.100" rpy="0 0 0"/><axis xyz="0 1 0"/><limit effort="18" velocity="28"/></joint>
+  <link name="rear_left_wheel"><inertial><mass value="1.35"/><inertia ixx="0.0093" ixy="0" ixz="0" iyy="0.0114" iyz="0" izz="0.0093"/></inertial><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry><material name="rubber"/></visual><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.083" length="0.074"/></geometry><material name="rim"/></visual><collision><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry></collision></link>
+  <joint name="rear_right_wheel_joint" type="continuous"><parent link="base_link"/><child link="rear_right_wheel"/><origin xyz="-0.215 -0.235 -0.100" rpy="0 0 0"/><axis xyz="0 1 0"/><limit effort="18" velocity="28"/></joint>
+  <link name="rear_right_wheel"><inertial><mass value="1.35"/><inertia ixx="0.0093" ixy="0" ixz="0" iyy="0.0114" iyz="0" izz="0.0093"/></inertial><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry><material name="rubber"/></visual><visual><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.083" length="0.074"/></geometry><material name="rim"/></visual><collision><origin rpy="1.570796 0 0"/><geometry><cylinder radius="0.130" length="0.070"/></geometry></collision></link>
+
+  <!-- Four visible geared hub-motor cans, fixed to the chassis. -->
+  <joint name="front_left_gearbox_joint" type="fixed"><parent link="base_link"/><child link="front_left_gearbox"/><origin xyz="0.215 0.188 -0.100" rpy="1.570796 0 0"/></joint><link name="front_left_gearbox"><visual><geometry><cylinder radius="0.065" length="0.085"/></geometry><material name="electronics"/></visual></link>
+  <joint name="front_right_gearbox_joint" type="fixed"><parent link="base_link"/><child link="front_right_gearbox"/><origin xyz="0.215 -0.188 -0.100" rpy="1.570796 0 0"/></joint><link name="front_right_gearbox"><visual><geometry><cylinder radius="0.065" length="0.085"/></geometry><material name="electronics"/></visual></link>
+  <joint name="rear_left_gearbox_joint" type="fixed"><parent link="base_link"/><child link="rear_left_gearbox"/><origin xyz="-0.215 0.188 -0.100" rpy="1.570796 0 0"/></joint><link name="rear_left_gearbox"><visual><geometry><cylinder radius="0.065" length="0.085"/></geometry><material name="electronics"/></visual></link>
+  <joint name="rear_right_gearbox_joint" type="fixed"><parent link="base_link"/><child link="rear_right_gearbox"/><origin xyz="-0.215 -0.188 -0.100" rpy="1.570796 0 0"/></joint><link name="rear_right_gearbox"><visual><geometry><cylinder radius="0.065" length="0.085"/></geometry><material name="electronics"/></visual></link>
+
+  <!-- 2020 vertical T-slot frame, top plate, and exposed computer stack. -->
+  <joint name="front_left_upright_joint" type="fixed"><parent link="base_link"/><child link="front_left_upright"/><origin xyz="0.220 0.190 0.100"/></joint><link name="front_left_upright"><visual><geometry><box size="0.020 0.020 0.200"/></geometry><material name="aluminum"/></visual><collision><geometry><box size="0.020 0.020 0.200"/></geometry></collision></link>
+  <joint name="front_right_upright_joint" type="fixed"><parent link="base_link"/><child link="front_right_upright"/><origin xyz="0.220 -0.190 0.100"/></joint><link name="front_right_upright"><visual><geometry><box size="0.020 0.020 0.200"/></geometry><material name="aluminum"/></visual><collision><geometry><box size="0.020 0.020 0.200"/></geometry></collision></link>
+  <joint name="rear_left_upright_joint" type="fixed"><parent link="base_link"/><child link="rear_left_upright"/><origin xyz="-0.220 0.190 0.100"/></joint><link name="rear_left_upright"><visual><geometry><box size="0.020 0.020 0.200"/></geometry><material name="aluminum"/></visual><collision><geometry><box size="0.020 0.020 0.200"/></geometry></collision></link>
+  <joint name="rear_right_upright_joint" type="fixed"><parent link="base_link"/><child link="rear_right_upright"/><origin xyz="-0.220 -0.190 0.100"/></joint><link name="rear_right_upright"><visual><geometry><box size="0.020 0.020 0.200"/></geometry><material name="aluminum"/></visual><collision><geometry><box size="0.020 0.020 0.200"/></geometry></collision></link>
+  <joint name="top_plate_joint" type="fixed"><parent link="base_link"/><child link="top_plate"/><origin xyz="0 0 0.205"/></joint><link name="top_plate"><inertial><mass value="2.2"/><inertia ixx="0.04" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.08"/></inertial><visual><geometry><box size="0.500 0.440 0.012"/></geometry><material name="black_anodized"/></visual><collision><geometry><box size="0.500 0.440 0.012"/></geometry></collision></link>
+  <joint name="jetson_agx_orin_joint" type="fixed"><parent link="base_link"/><child link="jetson_agx_orin"/><origin xyz="-0.035 0.0 0.075"/></joint><link name="jetson_agx_orin"><visual><geometry><box size="0.185 0.135 0.055"/></geometry><material name="electronics"/></visual><collision><geometry><box size="0.185 0.135 0.055"/></geometry></collision></link>
+  <joint name="battery_pack_joint" type="fixed"><parent link="base_link"/><child link="battery_pack"/><origin xyz="-0.035 0.145 0.055"/></joint><link name="battery_pack"><visual><geometry><box size="0.205 0.100 0.060"/></geometry><material name="black_anodized"/></visual><collision><geometry><box size="0.205 0.100 0.060"/></geometry></collision></link>
+  <joint name="power_board_joint" type="fixed"><parent link="base_link"/><child link="power_board"/><origin xyz="0.135 -0.135 0.055"/></joint><link name="power_board"><visual><geometry><box size="0.110 0.085 0.025"/></geometry><material name="electronics"/></visual></link>
+
+  <!-- Sensor frames use ROS/Isaac convention: x forward, y left, z up. -->
+  <joint name="lidar_frame_joint" type="fixed"><parent link="top_plate"/><child link="lidar_frame"/><origin xyz="0 0 0.070"/></joint>
+  <link name="lidar_frame"><visual><geometry><cylinder radius="0.055" length="0.075"/></geometry><material name="lidar"/></visual></link>
+  <joint name="camera_frame_joint" type="fixed"><parent link="top_plate"/><child link="camera_frame"/><origin xyz="0.165 0 0.055"/></joint>
+  <link name="camera_frame"><visual><geometry><box size="0.145 0.040 0.050"/></geometry><material name="camera"/></visual><visual><origin xyz="0.074 0.014 0"/><geometry><cylinder radius="0.013" length="0.006"/></geometry><material name="lidar"/></visual><visual><origin xyz="0.074 -0.014 0"/><geometry><cylinder radius="0.013" length="0.006"/></geometry><material name="lidar"/></visual></link>
+  <joint name="imu_frame_joint" type="fixed"><parent link="base_link"/><child link="imu_frame"/><origin xyz="0 0 0.135"/></joint><link name="imu_frame"><visual><geometry><box size="0.040 0.040 0.015"/></geometry><material name="electronics"/></visual></link>
+  <joint name="left_antenna_joint" type="fixed"><parent link="top_plate"/><child link="left_antenna"/><origin xyz="-0.175 0.135 0.110"/></joint><link name="left_antenna"><visual><geometry><cylinder radius="0.006" length="0.180"/></geometry><material name="antenna"/></visual></link>
+  <joint name="right_antenna_joint" type="fixed"><parent link="top_plate"/><child link="right_antenna"/><origin xyz="-0.175 -0.135 0.110"/></joint><link name="right_antenna"><visual><geometry><cylinder radius="0.006" length="0.180"/></geometry><material name="antenna"/></visual></link>
+</robot>

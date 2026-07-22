@@ -80,7 +80,7 @@ def test_consistent_with_gymnasium_env():
     env._omega = -0.3
     env_obs = env._get_obs()
 
-    ctx = ObservationContext(arena_width=5.0, arena_height=5.0, v_max=0.5, omega_max=1.0)
+    ctx = env._obs_context
     direct = build_observation([1.0, 2.0, 0.5], [4.0, 1.0], 0.2, -0.3, ctx)
     assert np.allclose(env_obs, direct, atol=1e-6)
 

@@ -1,31 +1,21 @@
-# Physical robot calibration and acceptance gate
+# AMR4WD physical calibration and acceptance gate
 
-This folder intentionally contains **no fabricated robot data**. Complete this
-process before claiming real-world sim-to-real validation.
+This folder contains no fabricated measurements. Complete this gate before claiming real-world sim-to-real validation.
 
-## Mandatory safety setup
+Nominal simulation geometry is a 0.13 m wheel radius and 0.47 m track width. Those values are design inputs, not proof of the assembled robot; measure the physical platform.
 
-1. Hardware e-stop cuts motor power independently from Jetson/Raspberry Pi.
-2. Motor-driver watchdog stops motors on stale command.
-3. First command tests run with wheels lifted off floor.
-4. Floor tests use taped 2.5 m × 2.5 m area, low speed, human observer, clear path.
-5. Policy output goes through `src/ros2/safety_node.py`; never connect policy
-   output directly to motor driver.
+## Mandatory safety
 
-## Collect 20 or more calibration runs
+1. A hardware e-stop cuts motor power independently from Jetson/ROS/policy software.
+2. The motor controller stops all four wheels when commands become stale.
+3. First tests run with wheels lifted from the floor.
+4. Floor tests use a bounded 2.5 m x 2.5 m area, low speed, an observer, and a clear stop path.
+5. The 13-input policy output goes through a calibrated four-wheel controller and safety layer. Never wire neural output directly to high-current motor hardware.
+6. LiDAR/odometry timestamps and validity are monitored; stale or invalid sensor input must stop the robot.
 
-Fill one row per run in `calibration_measurements.csv`.
+## Collect at least 20 calibration runs
 
-- `command_*`: command sent after safety clipping.
-- `measured_*`: odometry or external-motion-capture result.
-- `command_to_motion_latency_s`: timestamped actuator response delay.
-- `position_error_m` and `yaw_error_rad`: final pose error versus reference.
-- wheel geometry, payload, and battery voltage: actual measured values.
-
-Use forward, reverse, left/right turns, several battery states, and both light
-and expected payload conditions. Do not use unsafe speeds.
-
-## Generate measured sim-to-real ranges
+Record real values in `calibration_measurements.csv`: commands, measured motion, latency, position/yaw error, wheel geometry, payload, and battery voltage. Include forward, reverse, rotation, left/right arcs, payload changes, and several battery states.
 
 ```powershell
 python scripts\analyze_hardware_calibration.py `
@@ -33,17 +23,14 @@ python scripts\analyze_hardware_calibration.py `
   --output reports\hardware_calibration_summary.json
 ```
 
-Script refuses fewer than 20 valid physical runs. Commit generated summary only
-when its values came from recorded hardware measurements.
+The analyzer rejects fewer than 20 rows. Use measured ranges to replace or refine Isaac randomization bounds.
 
-## Hardware acceptance conditions
+## Acceptance conditions
 
-- At least 20 calibration rows, including reverse and turning behavior.
-- E-stop test stops motors in every trial.
-- Command watchdog test stops motors after configured timeout.
-- Latency and geometry measurements used to set Isaac Lab randomization ranges.
-- At least 20 bounded physical goal-reaching trials recorded separately.
-- Success rate, collisions, near-misses, goal error, and end-to-end latency
-  reported honestly.
+- E-stop and watchdog stop all four motors in every test.
+- Camera, IMU, LiDAR, and odometry frames are calibrated and timestamp-synchronized.
+- Latency and wheel geometry feed the simulator randomization.
+- At least 20 bounded physical goal-navigation trials are recorded.
+- Success, collision, near-miss, goal error, control rate, and end-to-end latency are reported honestly.
 
-Only after every item passes can project claim **hardware-validated sim-to-real**.
+Only then may the project claim hardware-validated sim-to-real performance.

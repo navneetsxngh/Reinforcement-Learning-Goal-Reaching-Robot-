@@ -1,21 +1,21 @@
 # Project metadata and tool configuration for the RL goal-reaching robot.
 #
-# This file does NOT trigger an install by itself; dependencies are listed in
-# requirements.txt (and requirements-isaac.txt for the remote GPU stack). The
-# [tool.*] sections configure pytest and ruff for when the user runs them later.
+# This file does NOT trigger an install by itself. Lightweight dependencies are
+# listed in requirements.txt; the remote Isaac stack is documented in
+# docs/isaac_stack.md. The [tool.*] sections configure pytest and ruff.
 #
 # Python 3.12 compatible (uses `from __future__ import annotations` and PEP 604
 # unions everywhere in src/, so it also imports on 3.10+).
 
 [project]
-name = "rl-goal-robot"
+name = "amr4wd-rl-navigation"
 version = "0.1.0"
-description = "Beginner-friendly reinforcement learning for a 2D differential-drive goal-reaching robot."
+description = "Isaac Lab PPO navigation for a four-wheel AMR in randomized obstacle layouts."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Project Author" }]
-keywords = ["reinforcement-learning", "robotics", "gymnasium", "ppo", "pybullet"]
+keywords = ["reinforcement-learning", "robotics", "isaac-lab", "ppo", "amr"]
 # Runtime dependencies are intentionally NOT pinned here; see requirements.txt.
 # Heavy optional stacks (pybullet, rclpy, Isaac Lab) are NOT listed because they
 # are optional / platform-specific / non-pip.
@@ -36,9 +36,10 @@ pybullet = ["pybullet>=3.2"]
 dev = ["pytest>=8.0", "ruff>=0.4"]
 
 [project.scripts]
-# Convenience entry points (also runnable as `python -m scripts.<name>`).
-rl-train = "scripts.train:main"
-rl-evaluate = "scripts.evaluate:main"
+# Educational lightweight entry points; production Isaac commands use
+# D:\IsaacLab\isaaclab.bat as documented in GUIDE.md.
+rl-train-educational = "scripts.train:main"
+rl-evaluate-educational = "scripts.evaluate:main"
 rl-run-pybullet = "scripts.run_pybullet:main"
 rl-export-policy = "scripts.export_policy:main"
 

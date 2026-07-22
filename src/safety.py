@@ -56,8 +56,8 @@ class Watchdog:
     """Timeout watchdog for real-robot / ROS 2 deployment.
 
     If no command is received within `timeout_steps` ticks, the watchdog trips
-    and the system should issue a safe stop. This is a placeholder; the ROS 2
-    safety node wires it to command arrivals.
+    and the system should issue a safe stop. ROS 2 safety node wires this tested
+    state machine to command arrivals.
     """
 
     def __init__(self, timeout_steps: int = 10) -> None:

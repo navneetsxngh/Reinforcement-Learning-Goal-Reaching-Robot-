@@ -1,184 +1,111 @@
-# Reinforcement Learning Goal-Reaching Robot
+# AMR4WD Reinforcement-Learning Navigation
 
-<p align="center">
-  <img src="assets/chapter01/01_cover_robot_navigation.png" alt="Differential-drive robot navigating toward a goal" width="420" />
-</p>
+This project trains one robot: **`amr4wd_research_platform`**, a four-wheel skid-steer research AMR with LiDAR, RGB-D camera, IMU, and Jetson-class compute. No legacy simulation robot is supported.
 
-<p align="center">
-  Beginner-friendly robotics project: teach a two-wheel robot to reach random 2D goals using Reinforcement Learning (RL).
-</p>
-
-## What this project does
-
-This project builds an autonomous **differential-drive robot**. A differential-drive robot has one powered wheel on each side. By changing left and right wheel speeds, it can drive straight, curve, or turn in place.
-
-The final robot should start from a random position, receive a target location, and learn to reach that target safely. It learns from rewards instead of using a hand-written navigation rule.
+The production task runs in NVIDIA Isaac Lab. PPO learns normalized body linear/yaw velocity while every episode randomizes the robot pose, goal, obstacle layout, motor response, sensor error, and friction.
 
 ```text
-Observation -> RL policy -> Velocity action -> Robot environment -> Reward + next observation
+13-value observation -> PPO -> normalized [v, omega] -> four wheel velocity targets
+        ^                                                            |
+        +----------- PhysX motion, reward, collision, reset <---------+
 ```
 
-## Project status
-
-This is an educational project under active development.
+## Verified status
 
 | Area | Status |
 |---|---|
-| Theory chapters, PDFs, and notebooks | Complete for Chapters 1-17 |
-| Core Gymnasium environment and support modules | Written and prepared |
-| Shared observation module (`src/observations.py`) | Written, keeps all envs in sync |
-| Unit tests | 139 passed, 2 optional PyBullet tests skipped on Windows |
-| Gymnasium PPO training | Completed; model and evaluation reports saved |
-| Isaac Lab PPO training | Completed: 614,400 physical Isaac Lab transitions with RSL-RL |
-| Saved models and training logs | Present under `models/`, `logs/`, and `reports/` |
-| Full PyBullet robot physics | Implemented: `assets/robot.urdf` + `src/pybullet_environment.py` |
-| Command-line scripts (`scripts/`) | Written: train, evaluate, direct-task verification, SB3 and RSL-RL export |
-| ROS 2 policy and safety nodes | Implemented with lazy imports and watchdog fix |
-| Isaac Lab physical task | Verified `DirectRLEnv`: URDF/USD, PhysX wheels, RSL-RL PPO, nominal and stress held-out episodes |
+| Canonical URDF/USD | AMR4WD only; four driven wheels and LiDAR/camera/IMU frames |
+| Isaac runtime | Isaac Sim 5.1 + Isaac Lab 2.3.2 + RSL-RL 5.0.1 on RTX 5070 Ti Laptop GPU |
+| Environment runtime | Registered Gym task passed rendered 1/4-env and headless 16-env gates; independent reset and finite tensors verified |
+| PPO training | 1,600 iterations, 32 environments, 2,457,600 environment steps; `model_900.pt` selected as best |
+| Held-out evaluation | 95/100 unseen nominal goals first-attempt; 86.67% across 120 nominal/stress/obstacle scenarios |
+| Local automated tests | 260 passed, 2 optional PyBullet tests skipped |
+| Acceptance | `AMR4WD_ACCEPTANCE_PASS` on 2026-07-17; evidence copied under `artifacts/remote_final/` |
+| Real hardware | Not validated; follow `hardware/README.md` before making sim-to-real claims |
 
-## Robot task
+## Robot and task contract
 
-| RL part | Meaning in this project |
+| Item | Definition |
 |---|---|
-| Agent | PPO policy: robot decision-maker |
-| Observation | Goal distance, goal direction, heading error, and robot velocities |
-| Gymnasium action | Linear velocity and angular velocity |
-| Isaac Lab action | Normalized forward/turn wheel effort; not ROS `cmd_vel` |
-| Reward | Progress toward goal, success bonus, time cost, collision penalty |
-| Episode | One start-to-goal attempt |
-| Success | Robot reaches goal region safely |
+| Robot | `assets/amr4wd_research_platform.urdf/.usd` |
+| Gym task | `Isaac-AMR4WD-Navigation-Direct-v0` |
+| Wheels | front-left, front-right, rear-left, rear-right |
+| Observation | goal distance, sin/cos bearing, forward/yaw velocity, eight normalized obstacle ranges |
+| Action | normalized continuous `[linear_velocity, angular_velocity]` (`amr4wd_body_twist_v1`) |
+| Wheel mapping | `left=(v-omega*L/2)/r`; `right=(v+omega*L/2)/r`; duplicated front/rear |
+| Success | goal radius reached |
+| Failures | obstacle collision, arena exit/fall, or timeout |
+| Curriculum | open field, then one through six randomized obstacles |
 
-Action limits keep motion bounded:
+Rewards encourage goal progress, success, aligned forward motion, smooth actions, and efficient commands. Penalties cover collision, timeout, arena exit, moving away, excessive steering, oscillation, and remaining stationary.
 
-```text
-Linear velocity:  -0.5 to +0.5 m/s
-Angular velocity: -1.0 to +1.0 rad/s
+## Run on the remote Isaac machine
+
+```powershell
+cd C:\Users\dhira\rl-goal-reaching-body-twist-v1
+
+# Seeded random-policy runtime and finite-value smoke
+D:\IsaacLab\isaaclab.bat -p scripts\isaac_lab_smoke.py `
+  --headless --num_envs 16 --steps 240 --action_mode random --seed 20260716
+
+# PPO training
+D:\IsaacLab\isaaclab.bat -p scripts\train_isaac_lab_goal.py `
+  --headless --num_envs 32 --max_iterations 1600 --seed 20260716
+
+# Twenty stress/obstacle layouts plus 100 unseen nominal layouts
+D:\IsaacLab\isaaclab.bat -p scripts\evaluate_isaac_lab_goal.py `
+  --headless --checkpoint models\isaac_lab\best_model.pt --episodes 20 --nominal_episodes 100 `
+  --seed_base 99000 `
+  --max_retries_per_test 3 --min_nominal_success_rate 0.90 `
+  --artifacts_dir artifacts\evaluation `
+  --output artifacts\evaluation\detailed_episodes.json
+
+# Plot reference and executed paths
+D:\IsaacLab\_isaac_sim\python.bat scripts\plot_isaac_lab_evaluation.py `
+  --report artifacts\evaluation\detailed_episodes.json `
+  --output artifacts\evaluation\trajectories.png
+
+# GUI playback (run inside the remote Windows desktop session)
+D:\IsaacLab\isaaclab.bat -p scripts\view_isaac_lab_goal.py `
+  --checkpoint models\isaac_lab\best_model.pt --episode_seed 91000 --real_time
 ```
 
-## How learning works
-
-The robot first receives an observation. Its policy chooses a velocity action. The environment moves the robot and returns a reward.
-
-<p align="center">
-  <img src="assets/chapter01/02_agent_environment_loop.png" alt="Agent-environment interaction loop" width="520" />
-</p>
-
-Typical reward design:
+## Repository map
 
 ```text
-Move closer to goal: positive reward
-Reach goal:          +10 reward
-Each time step:       -0.01 reward
-Collision:            -5 reward
+assets/                 canonical AMR4WD URDF/USD and layered USD configuration
+src/isaac_lab/          randomized DirectRLEnv, geometry, PPO and deployment contract
+src/ros2/               policy and independent safety nodes
+scripts/                Isaac train, evaluate, plot, export, view and verification tools
+tests/                  local contract and unit tests
+reports/                runtime evidence and evaluation output
+hardware/               calibration data template and physical acceptance gate
+Chapters/ Notebooks/    educational RL material
+PDFs/                   printable course chapters
 ```
 
-## Differential-drive motion
+## Core files
 
-<p align="center">
-  <img src="assets/remaining_chapters/chapter04_kinematics.png" alt="Differential-drive robot kinematics illustration" width="460" />
-</p>
+- `src/isaac_lab/direct_goal_env.py` — AMR4WD randomized navigation environment.
+- `src/isaac_lab/navigation_geometry.py` — batched obstacle collision and eight-range model.
+- `src/isaac_lab/rsl_rl_goal_cfg.py` — PPO configuration.
+- `src/isaac_lab/deployment_contract.py` — exact 13-input/four-wheel inference interface.
+- `scripts/evaluate_isaac_lab_goal.py` — unseen-layout metrics and trajectory capture.
+- `scripts/plot_isaac_lab_evaluation.py` — obstacles, obstacle-aware A* reference, executed path, goal, collision.
+- `scripts/run_amr4wd_acceptance.cmd` — rendered 1/4, headless 16, forced retry, evaluation and hash-consistency gate.
+- `scripts/build_remote_handoff.py` — network-free, source-only ZIP with SHA-256 manifest.
+- `src/ros2/policy_node.py` — odometry, goal, and `/scan` policy input.
+- `src/ros2/safety_node.py` — clipping, e-stop, and stale-command watchdog.
 
-Equal wheel speeds move robot straight. Different wheel speeds make it turn.
+## Local checks
 
-```text
-v     = r * (right_wheel_speed + left_wheel_speed) / 2
-omega = r * (right_wheel_speed - left_wheel_speed) / wheel_separation
+```powershell
+cd 'C:\Users\Lenovo\Desktop\Reinforcement Learning Project'
+.\RLenv\Scripts\python.exe scripts\verify_isaac_task_registration.py
+.\RLenv\Scripts\python.exe -m pytest -q
 ```
 
-`v` is linear velocity. `omega` is angular velocity. `r` is wheel radius.
-
-## Learning path
-
-<p align="center">
-  <img src="assets/chapter01/12_learning_progression.png" alt="Progression from GridWorld to real robot" width="560" />
-</p>
-
-```text
-GridWorld -> NumPy kinematics -> Gymnasium -> PPO training -> PyBullet
--> Domain randomization -> ROS 2 -> Isaac Lab -> Real robot
-```
-
-## Project structure
-
-```text
-Chapters/     Theory lessons in Markdown
-Notebooks/    Beginner practical notebooks
-PDFs/         Printable chapter PDFs
-src/          Reusable robot and RL code
-src/ros2/     ROS 2 policy and safety nodes
-src/isaac_lab/ Isaac Lab physical task (remote GPU only)
-scripts/      CLI entry points (train, evaluate, run_pybullet, export_policy)
-tests/        Unit tests
-assets/       Diagrams, figures, plots, and robot.urdf
-models/       Future saved RL policies
-logs/         Future TensorBoard logs
-GUIDE.md      Setup, SSH, remote GPU, and execution instructions
-```
-
-## Main code modules
-
-| Module | Purpose |
-|---|---|
-| [`src/kinematics.py`](src/kinematics.py) | Wheel motion and robot pose integration |
-| [`src/geometry.py`](src/geometry.py) | Distance, bearing, and heading-error math |
-| [`src/rewards.py`](src/rewards.py) | Navigation reward calculation |
-| [`src/safety.py`](src/safety.py) | Action clipping, watchdog, and emergency stop |
-| [`src/environment.py`](src/environment.py) | Custom Gymnasium goal-reaching environment |
-| [`src/training.py`](src/training.py) | PPO training preparation |
-| [`src/evaluation.py`](src/evaluation.py) | Success rate, reward, and path-efficiency metrics |
-| [`src/domain_randomization.py`](src/domain_randomization.py) | Noise, delay, slip, and motor mismatch |
-| [`src/observations.py`](src/observations.py) | Shared observation builder for all environments |
-| [`src/pybullet_environment.py`](src/pybullet_environment.py) | PyBullet physics environment with `assets/robot.urdf` |
-| [`src/ros2/`](src/ros2/) | ROS 2 policy and safety nodes (lazy imports) |
-| [`src/isaac_lab/`](src/isaac_lab/) | Isaac Lab physical PPO task (remote GPU only) |
-| [`scripts/`](scripts/) | CLI entry points: train, evaluate, direct-task verification, policy export |
-
-## Learning materials
-
-| Resource | Description |
-|---|---|
-| [Chapters](Chapters/) | 17 beginner-friendly theory lessons |
-| [Notebooks](Notebooks/) | Runnable examples with Markdown explanations |
-| [PDFs](PDFs/) | Printable versions of every chapter |
-| [GUIDE.md](GUIDE.md) | Setup, execution, SSH, remote GPU, and Isaac Lab guide |
-
-## Technology stack
-
-[![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://docs.python.org/3/)
-[![NumPy](https://img.shields.io/badge/NumPy-013243?logo=numpy&logoColor=white)](https://numpy.org/doc/)
-[![Matplotlib](https://img.shields.io/badge/Matplotlib-11557C?logo=python&logoColor=white)](https://matplotlib.org/stable/)
-[![Gymnasium](https://img.shields.io/badge/Gymnasium-0081A5?logo=python&logoColor=white)](https://gymnasium.farama.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/docs/stable/)
-[![TensorBoard](https://img.shields.io/badge/TensorBoard-FF6F00?logo=tensorflow&logoColor=white)](https://www.tensorflow.org/tensorboard)
-
-- [Stable-Baselines3](https://stable-baselines3.readthedocs.io/) - PPO, A2C, and DQN implementations.
-- [PyBullet](https://pybullet.org/wordpress/) - Robot physics simulation.
-- [ROS 2](https://docs.ros.org/) - Real robot communication and control.
-- [NVIDIA Isaac Lab](https://isaac-sim.github.io/IsaacLab/) - GPU-accelerated robot learning and large-scale simulation.
-
-## Safety principles
-
-Safety is separate from learned policy. Even if policy requests unsafe motion, safety layer must clip velocity, stop on emergency signal, and stop when command watchdog expires.
-
-```text
-Policy command -> Safety layer -> Robot command
-```
-
-## Hardware plan
-
-- Local laptop: notebooks, Gymnasium, and small PyBullet experiments.
-- Remote GPU machine: Isaac Sim and Isaac Lab headless training.
-
-Read [GUIDE.md](GUIDE.md) for Windows remote setup, SSH, Isaac Lab commands,
-GUI viewing, and file transfer. Read [hardware/README.md](hardware/README.md)
-before making any real-hardware sim-to-real claim.
-
-## Start here
-
-1. Read [Chapter 1](Chapters/01_Introduction_to_Reinforcement_Learning_Expanded.md).
-2. Open [Notebook 1](Notebooks/01_Introduction_to_Reinforcement_Learning.ipynb).
-3. Read [GUIDE.md](GUIDE.md) before running commands.
-
-## License and status
-
-Released under [MIT License](LICENSE). Educational project. Gymnasium and Isaac Lab policies have been trained and evaluated. Isaac Lab results: 18/20 nominal and 20/20 harder held-out simulated-physics episodes. [`reports/isaac_lab_direct_task_verification.json`](reports/isaac_lab_direct_task_verification.json) proves the actual DirectRLEnv/PhysX task. See [`reports/ISAAC_LAB_READINESS.md`](reports/ISAAC_LAB_READINESS.md) for exact evidence, GUI viewing command, export contract, and real-hardware limits. Do not claim hardware-validated sim-to-real deployment until physical robot tests are complete.
+See `GUIDE.md` for remote operation, TensorBoard, artifact transfer, and cleanup. See
+`reports/AMR4WD_READINESS.md` for the exact completion gate. Simulation training,
+evaluation, rendering, video recording, export, and acceptance are complete.
+Physical-robot validation remains pending.

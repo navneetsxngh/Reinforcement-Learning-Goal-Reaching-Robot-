@@ -17,16 +17,12 @@ stable-baselines3
 torch
 tensorboard
 
-# --- Optional: Stage 6 PyBullet physics simulation ---
-# Not required for the Gymnasium environment; install to use pybullet_environment.py.
-# Windows note: pybullet ships prebuilt wheels, so a compiler is usually NOT
-# needed. If a wheel is missing for your Python version, building from source
-# needs the "Visual C++ Build Tools" (Desktop development with C++). WSL2 / Linux
-# is preferred and avoids the Windows compiler path entirely.
-pybullet
+# PyBullet is deliberately not installed here. It is an optional secondary
+# viewer and may require a C++ source build on unsupported Python versions.
+# The production AMR4WD training path uses Isaac Lab.
 
 # --- NOT pip packages (install separately, see GUIDE.md) ---
 # ROS 2 (rclpy): install via apt / the official ROS 2 setup on the robot or a ROS 2 machine.
 #   Do NOT pip install rclpy. Used only by src/ros2/ at deployment time.
 # Isaac Lab / Isaac Sim: install on the REMOTE GPU machine only (not pip).
-#   See GUIDE.md sections on SSH, remote install, and headless training.
+#   See GUIDE.md for the verified remote stack and commands.

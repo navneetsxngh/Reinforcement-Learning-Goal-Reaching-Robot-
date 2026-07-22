@@ -4,7 +4,7 @@ Loads a saved Stable-Baselines3 model if --model is given, otherwise acts with
 random actions, and rolls out N episodes in the PyBullet environment. Useful for
 visually inspecting the physics env (use --gui).
 
-Requires pybullet installed and assets/robot.urdf present. Run from project root:
+Requires pybullet installed and the canonical AMR4WD URDF. Run from project root:
     python -m scripts.run_pybullet --gui --episodes 3
     python -m scripts.run_pybullet --model models/ppo_final --episodes 5
 
@@ -51,7 +51,7 @@ def main() -> None:
     args = _parse_args()
     urdf = Path(PyBulletConfig().urdf_path)
     if not urdf.exists():
-        print(f"ERROR: robot URDF not found at {urdf}. Create assets/robot.urdf first.")
+        print(f"ERROR: canonical AMR4WD URDF not found at {urdf}.")
         return
 
     env = PyBulletGoalEnv(render_mode="human" if args.gui else None)

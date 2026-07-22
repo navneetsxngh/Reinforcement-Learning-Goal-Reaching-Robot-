@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "passed": true,
+  "task_id": "Isaac-AMR4WD-Navigation-Direct-v0",
+  "robot": "amr4wd_research_platform",
+  "checkpoint": "C:\\Users\\dhira\\rl-goal-reaching-body-twist-v1\\models\\isaac_lab\\best_model.pt",
+  "checkpoint_sha256": "9d5eba13a3474d781abf859ea10a300098a7a475d045f8fe55c34732126e6330",
+  "action_contract_version": "amr4wd_body_twist_v1",
+  "checkpoint_policy_contract": {
+    "action_contract_version": "amr4wd_body_twist_v1",
+    "action_dim": 2,
+    "body_twist_scales": {
+      "angular_velocity_radps": 2.5,
+      "linear_velocity_mps": 1.2
+    },
+    "control_dt_s": 0.05,
+    "observation_dim": 13,
+    "policy_input": [
+      "goal distance / (2 * arena_half_extent_m)",
+      "sin(goal bearing in robot frame)",
+      "cos(goal bearing in robot frame)",
+      "body forward velocity / linear_velocity_limit_mps",
+      "body yaw rate / angular_velocity_limit_radps",
+      "8 normalized obstacle ranges: front counter-clockwise at 45 degree increments"
+    ],
+    "policy_output": [
+      "normalized_linear_velocity",
+      "normalized_angular_velocity"
+    ],
+    "policy_output_is_twist": true,
+    "robot": "AMR4WD research platform",
+    "safety_requirement": "Verify wheel directions on remote Isaac runtime; require velocity/effort limits, stale-sensor watchdog, and hardware e-stop.",
+    "wheel_direction_remote_verification_required": true,
+    "wheel_direction_signs": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "wheel_effort_limit_nm": 18.0,
+    "wheel_order": [
+      "front_left",
+      "front_right",
+      "rear_left",
+      "rear_right"
+    ],
+    "wheel_radius_m": 0.13,
+    "wheel_solver_velocity_limit_radps": 28.0,
+    "wheel_target_limit_radps": 14.0,
+    "wheel_track_m": 0.47,
+    "wheel_velocity_mapping": "left=(v-omega*wheel_track_m/2)/wheel_radius_m; right=(v+omega*wheel_track_m/2)/wheel_radius_m"
+  },
+  "episode_seed": 99020,
+  "num_envs": 1,
+  "obstacle_mode": "none",
+  "maximum_obstacles_forced": false,
+  "steps_recorded": 74,
+  "episode_ended": true,
+  "episode_success": true,
+  "episode_collision": false,
+  "episode_timeout": false,
+  "episode_boundary_failure": false,
+  "final_distance_m": 0.32520854473114014,
+  "total_reward": 52.9446869045496,
+  "recording": {
+    "official_pattern": "Isaac Lab 2.3 RSL-RL play.py RecordVideo pattern",
+    "enable_cameras_requested": true,
+    "headless_requested": true,
+    "render_mode": "rgb_array",
+    "wrapper": "gymnasium.wrappers.RecordVideo",
+    "step_trigger": "step == 0",
+    "video_length_requested": 480,
+    "video_path": "C:\\Users\\dhira\\rl-goal-reaching-body-twist-v1\\artifacts\\evaluation\\videos\\successful_nominal\\seed_99020_20260717T091800_857018Z\\amr4wd-best-policy-step-0.mp4",
+    "video_bytes": 240656,
+    "video_sha256": "cef3d667e817b310560f3df381a68cceb9f9f1d98e35a87e1a3bb4bb59dbdabe",
+    "mp4_ftyp_header_verified": true,
+    "minimum_mp4_bytes": 10000
+  },
+  "generated_at_utc": "2026-07-17T09:18:09.156990+00:00"
+}

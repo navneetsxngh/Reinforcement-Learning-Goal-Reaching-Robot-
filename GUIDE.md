@@ -1,221 +1,221 @@
-# RL Goal-Reaching Robot guide
+# AMR4WD execution guide
 
-This repository is a learning project and verified Isaac Lab simulation project.
-It does **not** yet prove hardware-validated sim-to-real transfer. Keep those
-claims separate.
+## Verified run
 
-## 1. Machines and roles
+Remote execution completed on 2026-07-17. Final evidence is copied locally under
+`artifacts/remote_final`, `models/remote_final`, and `exported_models/remote_final`.
+Use SSH commands only while both machines are reachable; GUI viewing still
+requires the remote Windows desktop/RDP session.
 
-| Machine | Role | Verified status |
-|---|---|---|
-| Local Windows PC | Chapters, notebooks, Gymnasium work, tests, reports, GitHub handoff | Project copy: `C:\Users\Lenovo\Desktop\Reinforcement Learning Project` |
-| Remote Windows GPU PC | Isaac Sim GUI, Isaac Lab physics, RSL-RL training and evaluation | `dhira@192.168.0.27`, project: `C:\Users\dhira\rl-goal-reaching` |
+## Machines
 
-Remote stack used for project evidence:
+- Local source copy: `C:\Users\Lenovo\Desktop\Reinforcement Learning Project`
+- Remote GPU copy: `C:\Users\dhira\rl-goal-reaching-body-twist-v1`
+- Remote login: `ssh dhira@192.168.0.27`
+- Remote stack: Isaac Sim 5.1, Isaac Lab 2.3.2, RSL-RL, RTX 5070 Ti Laptop GPU (12 GB)
 
-- Windows host; not Linux, WSL2, or tmux.
-- Isaac Sim 5.1.0 at `C:\isaacsim`.
-- Isaac Lab 2.3.2 at `D:\IsaacLab`.
-- NVIDIA RTX 5070 Ti Laptop GPU, 12 GB VRAM.
-- RSL-RL PPO.
+Twelve GB VRAM is a constrained configuration. Start with 16–32 environments and increase only after checking GPU memory.
 
-Use PowerShell commands below. SSH gives remote Windows command shell, not
-Linux shell. Do not use Linux-only commands such as `tmux`, `ssh-copy-id`,
-`scp remote:~/...`, `./isaaclab.sh`, or `sudo` on this host.
-
-## 2. Repository map
-
-```text
-Chapters/       RL theory source
-Notebooks/      interactive learning notebooks
-PDFs/           rendered learning chapters
-src/            Gymnasium, safety, ROS 2, and Isaac Lab code
-src/isaac_lab/  executable Isaac Lab 2.3.2 task and RSL-RL configuration
-scripts/        training, evaluation, visualization, export, and analysis tools
-assets/         robot URDF/USD and learning figures
-reports/        simulation evidence and plots
-hardware/       real-robot calibration template and safety acceptance gate
-tests/          automated local tests
-logs/           TensorBoard logs and checkpoints; intentionally ignored by Git
-models/         Gymnasium model outputs; intentionally ignored by Git
-```
-
-Read `src/isaac_lab/README.md` for exact Isaac task commands and
-`reports/ISAAC_LAB_READINESS.md` for current evidence and claim limits.
-
-## 3. Local setup and checks
-
-Run in local project folder:
+## Verify source locally
 
 ```powershell
 cd 'C:\Users\Lenovo\Desktop\Reinforcement Learning Project'
-.\RLenv\Scripts\Activate.ps1
-python -m pytest tests -q
+.\RLenv\Scripts\python.exe scripts\verify_isaac_task_registration.py `
+  --output artifacts\verification\task_registration.json
+.\RLenv\Scripts\python.exe -m pytest -q
 ```
 
-Current verified result: `129 passed, 2 skipped`. Skipped tests require optional
-PyBullet; PyBullet is not required for Isaac Lab training.
+Canonical registered task ID is
+`Isaac-AMR4WD-Navigation-Direct-v0`. Static registration verification proves
+the Gym specification and Isaac Lab 2.3.2 string entry points without loading
+Isaac. It does not replace the runtime gate.
 
-Run lightweight Gymnasium PPO locally or remotely without Isaac Lab:
+PyBullet is optional. Isaac Lab training does not require it.
+
+## Manual source transfer when SSH is unavailable
+
+Build source-only bundle locally:
 
 ```powershell
-python -m scripts.train --total-timesteps 200000 --seed 0
-python -m scripts.evaluate --model models\ppo_final --episodes 20 --json reports\eval.json
+cd 'C:\Users\Lenovo\Desktop\Reinforcement Learning Project'
+.\RLenv\Scripts\python.exe scripts\build_remote_handoff.py
 ```
 
-These commands use lightweight Gymnasium environment. They are not Isaac
-Sim/Isaac Lab training.
+Copy `artifacts\handoff\amr4wd_remote_source.zip` by USB, shared drive or another
+user-controlled method. Extract into a new remote folder. Do not overwrite existing
+logs or checkpoints. Manifest beside ZIP and `HANDOFF_MANIFEST.json` inside ZIP
+contain SHA-256 hashes.
 
-## 4. Connect to remote Windows PC
+Use `artifacts\handoff\amr4wd_remote_source.manifest.json` for current archive
+size, source count and SHA-256. Do not copy a hash from older documentation.
 
-From local PowerShell:
+## Remote smoke and proof
 
 ```powershell
-ssh dhira@192.168.0.27
+cd C:\Users\dhira\rl-goal-reaching-body-twist-v1
+
+D:\IsaacLab\isaaclab.bat -p scripts\isaac_lab_smoke.py `
+  --headless --num_envs 16 --steps 240 --action_mode random --seed 20260716
+
+D:\IsaacLab\isaaclab.bat -p scripts\verify_isaac_lab_direct_task.py `
+  --headless --num_envs 4 --steps 96
 ```
 
-After connection:
+The smoke report must show observation width 13 and exactly four AMR wheel joints.
+The direct-task report must also show `gym_make_used=true`, the canonical task
+ID, and requested headless/viewer launch mode.
+
+Complete motion and parallel-environment acceptance after checkpoint exists:
 
 ```powershell
-cd C:\Users\dhira\rl-goal-reaching
-nvidia-smi
+scripts\run_amr4wd_acceptance.cmd <model_final.pt>
 ```
 
-`nvidia-smi` should show remote NVIDIA GPU. Run long headless Isaac jobs from
-remote PowerShell or use Windows task/process method already set up on that PC;
-do not rely on Linux `tmux` instructions.
-
-## 5. Isaac Lab training and evaluation
-
-Run commands on remote PC from `C:\Users\dhira\rl-goal-reaching`.
+## Train
 
 ```powershell
-# New headless training run.
 D:\IsaacLab\isaaclab.bat -p scripts\train_isaac_lab_goal.py `
-  --headless --num_envs 32 --max_iterations 400 --seed 20260716
-
-# Nominal 20 held-out simulated episodes.
-D:\IsaacLab\isaaclab.bat -p scripts\evaluate_isaac_lab_goal.py `
-  --headless --episodes 20 --seed_base 91000 `
-  --checkpoint C:\Users\dhira\rl-goal-reaching\logs\isaac_lab_rsl_rl\2026-07-16_15-31-44\model_final.pt
-
-# Harder 20 held-out simulated episodes, outside selected training ranges.
-D:\IsaacLab\isaaclab.bat -p scripts\evaluate_isaac_lab_goal.py `
-  --headless --episodes 20 --seed_base 92000 `
-  --motor_strength_min 0.65 --motor_strength_max 0.80 `
-  --action_lag_alpha 0.82 --observation_noise_std 0.018 `
-  --output reports\isaac_lab_20_stress_episodes.json `
-  --checkpoint C:\Users\dhira\rl-goal-reaching\logs\isaac_lab_rsl_rl\2026-07-16_15-31-44\model_final.pt
+  --headless --num_envs 32 --max_iterations 1600 --seed 20260716
 ```
 
-Verified final run:
+Checkpoints are saved under:
 
-- 32 parallel environments, 400 PPO iterations, 614,400 transitions.
-- Training randomization: independent wheel gains 0.80-1.20, action lag
-  alpha 0.55-0.75, observation noise 0.007, persistent bias 0.010.
-- Nominal held-out seeds 91000-91019: 18/20 successes, no boundary failures.
-- Harder held-out seeds 92000-92019: 20/20 successes, no boundary failures.
-
-Evidence files:
-
-- `reports/isaac_lab_20_unseen_episodes.json`
-- `reports/isaac_lab_20_unseen_episodes.png`
-- `reports/isaac_lab_20_stress_episodes.json`
-- `reports/isaac_lab_smoke_results.json`
-- `reports/latest_isaac_lab_training.json`
-
-## 6. View Isaac Sim GUI
-
-SSH cannot display remote Windows Isaac Sim GUI. Sign in to remote PC through
-its desktop session, then run PowerShell:
-
-```powershell
-cd C:\Users\dhira\rl-goal-reaching
-D:\IsaacLab\isaaclab.bat -p scripts\view_isaac_lab_goal.py `
-  --checkpoint C:\Users\dhira\rl-goal-reaching\logs\isaac_lab_rsl_rl\2026-07-16_15-31-44\model_final.pt `
-  --episode_seed 91000 --real_time
+```text
+logs\isaac_lab_rsl_rl\amr4wd_navigation_isaac_lab\<timestamp>\
 ```
 
-This opens Isaac Sim and plays one deterministic held-out episode. Close window
-when finished. Portable visual result:
+Select best periodic/final checkpoint using identical held-out seeds:
 
 ```powershell
-Start-Process reports\isaac_lab_20_unseen_episodes.png
+powershell -ExecutionPolicy Bypass -File scripts\run_checkpoint_validation_sweep.ps1 `
+  -LogDirectory "logs\isaac_lab_rsl_rl\amr4wd_navigation_isaac_lab\<timestamp>" `
+  -NominalEpisodes 40
 ```
 
-## 7. TensorBoard through SSH
+The curriculum begins in open field and reaches six obstacles. Evaluation always samples one through six. Each reset changes starts, goals, active dimensions, placement, friction, motor strength, lag, and observation noise.
 
-Start TensorBoard on remote PC:
+## TensorBoard through SSH
+
+Remote:
 
 ```powershell
-cd C:\Users\dhira\rl-goal-reaching
 D:\IsaacLab\_isaac_sim\python.bat -m tensorboard.main `
-  --logdir logs\isaac_lab_rsl_rl --port 6006
+  --logdir C:\Users\dhira\rl-goal-reaching\logs\isaac_lab_rsl_rl --port 6006
 ```
 
-From another local PowerShell window:
+Local tunnel:
 
 ```powershell
 ssh -L 6006:localhost:6006 dhira@192.168.0.27
 ```
 
-Keep tunnel open. Browse `http://localhost:6006` locally.
+Open `http://localhost:6006`.
 
-## 8. Copy evidence from remote to local
-
-Run from local PowerShell:
+## Evaluate and plot
 
 ```powershell
-$remote = 'dhira@192.168.0.27:C:/Users/dhira/rl-goal-reaching'
+D:\IsaacLab\isaaclab.bat -p scripts\evaluate_isaac_lab_goal.py `
+  --headless --checkpoint models\isaac_lab\best_model.pt --episodes 20 --nominal_episodes 100 `
+  --seed_base 99000 `
+  --max_retries_per_test 3 --min_nominal_success_rate 0.90 `
+  --artifacts_dir artifacts\evaluation `
+  --output artifacts\evaluation\detailed_episodes.json
+
+D:\IsaacLab\_isaac_sim\python.bat scripts\plot_isaac_lab_evaluation.py `
+  --report artifacts\evaluation\detailed_episodes.json `
+  --output artifacts\evaluation\trajectories.png
+```
+
+Reported metrics: first-attempt/retry/persistent-failure rates, separate unseen
+empty-world success, collision, timeout, time-to-goal, path length, reward,
+duration, and path efficiency. The dashed “planned” line is an obstacle-aware A*
+evaluation reference. It never controls the learned policy.
+
+## View in Isaac Sim
+
+SSH cannot display the remote Windows GUI. Log into the remote desktop, open PowerShell, and run:
+
+```powershell
+cd C:\Users\dhira\rl-goal-reaching-body-twist-v1
+D:\IsaacLab\isaaclab.bat -p scripts\view_isaac_lab_goal.py `
+  --checkpoint models\isaac_lab\best_model.pt --episode_seed 91000 --real_time --hold_seconds 180
+```
+
+The robot acts autonomously. There are no keyboard drive controls in policy playback. Green cylinder = goal; gray blocks = randomized obstacles.
+
+## Record one policy episode
+
+Create one MP4 using Isaac Lab 2.3's official Gymnasium `RecordVideo` pattern.
+Script enables cameras before AppLauncher, requests `rgb_array`, runs one
+deterministic maximum-obstacle episode, closes encoder, then rejects missing,
+ambiguous, non-MP4, or smaller-than-threshold output.
+
+```powershell
+cd C:\Users\dhira\rl-goal-reaching-body-twist-v1
+D:\IsaacLab\isaaclab.bat -p scripts\record_isaac_lab_policy.py `
+  --headless `
+  --checkpoint models\isaac_lab\best_model.pt `
+  --episode_seed 91000 `
+  --video_length 480
+```
+
+Successful run prints `VIDEO_RECORDING_PASS` and creates:
+
+- `artifacts/evaluation/videos/best_policy/seed_<seed>_<timestamp>/*.mp4`
+- `artifacts/evaluation/best_policy_video.json`
+
+No MP4 or failed report means no video evidence. Do not substitute a viewport
+screenshot for policy-video proof; screenshot support remains in
+`verify_isaac_lab_direct_task.py` for rendered task verification.
+
+## Export
+
+```powershell
+D:\IsaacLab\_isaac_sim\python.bat scripts\export_isaac_lab_policy.py `
+  --checkpoint models\isaac_lab\best_model.pt
+```
+
+The exported actor consumes 13 values and outputs normalized body linear/yaw velocity under `amr4wd_body_twist_v1`. Deployment clips and scales once to physical `[v, omega]` before publishing `/cmd_vel`; a stale-sensor watchdog, velocity limits, and hardware e-stop remain mandatory.
+
+## Copy trained artifacts to local PC
+
+```powershell
+$remote = 'dhira@192.168.0.27:C:/Users/dhira/rl-goal-reaching-body-twist-v1'
 $local = 'C:\Users\Lenovo\Desktop\Reinforcement Learning Project'
-
-scp "$remote/reports/isaac_lab_20_unseen_episodes.json" "$local/reports/"
-scp "$remote/reports/isaac_lab_20_stress_episodes.json" "$local/reports/"
-scp "$remote/reports/latest_isaac_lab_training.json" "$local/reports/"
-scp "$remote/logs/isaac_lab_rsl_rl/2026-07-16_15-31-44/model_final.pt" "$local/logs/isaac_lab_rsl_rl/2026-07-16_15-31-44/"
+scp "$remote/logs/isaac_lab_rsl_rl/amr4wd_navigation_isaac_lab/<timestamp>/model_final.pt" "$local/logs/isaac_lab_rsl_rl/amr4wd_navigation_isaac_lab/<timestamp>/"
+scp "$remote/reports/amr4wd_20_unseen_episodes.json" "$local/reports/"
+scp "$remote/reports/amr4wd_20_unseen_episodes.png" "$local/reports/"
+scp "$remote/reports/latest_amr4wd_training.json" "$local/reports/"
 ```
 
-Create local destination folders first if absent. Checkpoint and TensorBoard logs
-are intentionally Git-ignored. Keep local backup or publish them as GitHub
-Release artifact; do not add them blindly to source control.
+## Hardware gate
 
-## 9. Physical sim-to-real gate
+No simulation result proves physical safety. Follow `hardware/README.md`, calibrate wheel geometry and latency, verify hardware e-stop/watchdog, and complete bounded physical trials before claiming sim-to-real validation.
 
-Current evidence supports statement:
+## Completed run summary
 
-> Differential-drive PPO policy trained and tested in NVIDIA Isaac Lab/Isaac
-> Sim physics with motor asymmetry, action-lag, noise, and bias randomization.
+All simulation checklist items completed on 2026-07-17: current manual motion,
+random smoke, 1/4/16 environment gates, 1,600 PPO iterations, best-checkpoint
+selection, 120-scenario evaluation, retry proof, viewport captures, policy video,
+TorchScript export, local artifact copy, and final acceptance. Only hardware and
+dense-obstacle robustness work remains.
 
-It does **not** support real-hardware sim-to-real claim. Before that claim,
-follow `hardware/README.md` and collect real measurements in
-`hardware/calibration_measurements.csv`:
+## Bounded automatic improvement
+
+`scripts/auto_improve_isaac.py` can run a headless PPO continuation, evaluate
+current and candidate checkpoints on identical held-out seeds, keep only an
+improved candidate, then open another visible simulation. Navigation failures
+become PPO experience during training. Software crashes are logged and retried;
+evaluation never updates policy weights.
 
 ```powershell
-python scripts\analyze_hardware_calibration.py `
-  --input hardware\calibration_measurements.csv `
-  --output reports\hardware_calibration_summary.json
+D:\IsaacLab\_isaac_sim\python.bat scripts\auto_improve_isaac.py `
+  --cycles 1 --iterations_per_cycle 100 --num_envs 32 `
+  --stress_episodes 8 --nominal_episodes 20 `
+  --minimum_nominal_success 0.90 `
+  --viewer_obstacle_mode random --viewer_hold_seconds 3600
 ```
 
-Required proof includes at least 20 calibration runs, physical e-stop and
-watchdog tests, identified randomization ranges, and at least 20 bounded
-physical goal-reaching episodes. Never fabricate data.
-
-## 10. GitHub handoff
-
-Run locally before first commit:
-
-```powershell
-cd 'C:\Users\Lenovo\Desktop\Reinforcement Learning Project'
-python -m pytest tests -q
-git status
-git add .
-git commit -m "feat: add Isaac Lab differential-drive PPO evidence"
-```
-
-Review `git status` before `git add .`. Do not commit `RLenv/`, TensorBoard logs,
-model checkpoints, Isaac caches, or exported model binaries. `.gitignore` keeps
-generated files out by default.
-
-Repository ready to publish as documented simulation-tested project. Keep claim
-wording in `reports/ISAAC_LAB_READINESS.md` unchanged until hardware acceptance
-gate passes.
+Progress and failure state: `artifacts/auto_improve/state.json`. Per-cycle
+training/evaluation logs remain under `artifacts/auto_improve/cycle_*`. Remove
+neither current best model nor its policy contract while loop runs.

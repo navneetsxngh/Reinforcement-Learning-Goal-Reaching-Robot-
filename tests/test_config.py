@@ -77,9 +77,9 @@ def test_dr_config_rejects_out_of_range():
 
 
 def test_pybullet_config_defaults():
-    """PyBullet config has a placeholder URDF path and positive time step."""
+    """PyBullet config uses canonical AMR4WD URDF and positive time step."""
     cfg = PyBulletConfig()
-    assert cfg.urdf_path.endswith(".urdf")
+    assert cfg.urdf_path == "assets/amr4wd_research_platform.urdf"
     assert cfg.time_step > 0
 
 

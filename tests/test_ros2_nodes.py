@@ -6,6 +6,10 @@ logic (clipping, e-stop, watchdog). They do NOT spin nodes or require rclpy.
 import numpy as np
 import pytest
 
+from src.isaac_lab.deployment_contract import (
+    ACTION_CONTRACT_VERSION,
+    DEFAULT_AMR4WD_POLICY_CONTRACT,
+)
 from src.observations import build_observation
 from src.ros2.policy_node import PolicyNode, _yaw_from_quaternion
 from src.ros2.safety_node import SafetyNode
@@ -18,6 +22,7 @@ def test_policy_node_importable_without_rclpy():
     assert node.goal_topic == "/goal_pose"
     assert node.cmd_vel_topic == "/cmd_vel"
     assert node.estop_topic == "/emergency_stop"
+    assert node.scan_topic == "/scan"
 
 
 def test_policy_node_compute_requires_model():
@@ -47,20 +52,91 @@ def test_policy_node_build_observation_matches_shared_builder():
 
 
 def test_policy_node_build_isaac_observation_uses_isaac_contract():
-    """Isaac policy input is intentionally separate from legacy SB3 input."""
+    """Isaac policy input is intentionally separate from educational SB3 input."""
     node = PolicyNode()
     node.on_odom(x=0.0, y=0.0, theta=0.0, v=0.325, omega=1.1)
     node.on_goal(x=2.4, y=0.0)
-    assert np.allclose(node.build_isaac_observation(), [0.5, 0.0, 0.0, 0.5, 0.5])
+    node.on_ranges([4.0] * 8)
+    assert np.allclose(
+        node.build_isaac_observation(),
+        [0.3, 0.0, 1.0, 0.325 / 1.2, 1.1 / 2.5, *([1.0] * 8)],
+    )
 
 
-def test_isaac_policy_cannot_be_published_as_cmd_vel_without_adapter():
-    """A wheel-effort policy must not silently use the velocity command topic."""
+def test_policy_node_normalizes_amr_ranges():
+    node = PolicyNode()
+    node.on_ranges([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, np.inf, np.nan])
+    assert np.allclose(node._normalized_ranges, [0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0])
+
+
+def test_isaac_policy_normalized_action_becomes_physical_body_twist():
+    """Isaac normalized output is scaled to SI body velocity exactly once."""
+    torch = pytest.importorskip("torch")
+
+    node = PolicyNode()
+    node.model = lambda observation: torch.tensor([[0.5, -0.4]], dtype=torch.float32)
+    node.model_backend = "isaac_rsl_torchscript"
+    command = node.compute_command()
+    contract = DEFAULT_AMR4WD_POLICY_CONTRACT
+    assert np.allclose(
+        command,
+        [0.5 * contract.linear_velocity_limit_mps, -0.4 * contract.angular_velocity_limit_radps],
+    )
+    assert node.action_contract_version == ACTION_CONTRACT_VERSION
+
+
+def test_isaac_policy_action_is_clipped_before_cmd_vel():
+    """Out-of-range actor output cannot exceed physical body-twist limits."""
+    torch = pytest.importorskip("torch")
+
+    node = PolicyNode()
+    node.model = lambda observation: torch.tensor([[4.0, -3.0]], dtype=torch.float32)
+    node.model_backend = "isaac_rsl_torchscript"
+    command = node.compute_command()
+    contract = DEFAULT_AMR4WD_POLICY_CONTRACT
+    assert np.allclose(
+        command,
+        [contract.linear_velocity_limit_mps, -contract.angular_velocity_limit_radps],
+    )
+
+
+def test_timer_publishes_isaac_body_twist_to_cmd_vel():
+    """Isaac policy uses same publishing path as SB3 instead of silent refusal."""
+    torch = pytest.importorskip("torch")
+
+    class FakeTwist:
+        def __init__(self):
+            self.linear = type("Linear", (), {"x": 0.0})()
+            self.angular = type("Angular", (), {"z": 0.0})()
+
+    class FakePublisher:
+        def __init__(self):
+            self.messages = []
+
+        def publish(self, message):
+            self.messages.append(message)
+
+    node = PolicyNode()
+    node.model = lambda observation: torch.tensor([[0.25, 0.2]], dtype=torch.float32)
+    node.model_backend = "isaac_rsl_torchscript"
+    node._twist_cls = FakeTwist
+    node._pub = FakePublisher()
+    node._timer_cb()
+
+    assert len(node._pub.messages) == 1
+    message = node._pub.messages[0]
+    contract = DEFAULT_AMR4WD_POLICY_CONTRACT
+    assert np.isclose(message.linear.x, 0.25 * contract.linear_velocity_limit_mps)
+    assert np.isclose(message.angular.z, 0.2 * contract.angular_velocity_limit_radps)
+
+
+def test_isaac_policy_estop_returns_zero_body_twist():
+    """Emergency stop still overrides Isaac actor before inference."""
     node = PolicyNode()
     node.model = object()
     node.model_backend = "isaac_rsl_torchscript"
-    with pytest.raises(RuntimeError, match="wheel effort"):
-        node.compute_command()
+    node.on_emergency_stop(True)
+    assert np.array_equal(node.compute_command(), np.zeros(2))
 
 
 def test_policy_node_on_odom_stores_state_and_velocities():

@@ -1,62 +1,47 @@
-# Isaac Lab physical goal-reaching task
+# AMR4WD Isaac Lab task
 
-`direct_goal_env.py` is the executable Isaac Lab 2.3.2 task. It uses:
+This package supports one robot and one production task.
 
-- `assets/diff_drive_robot.usd`, imported from the project URDF;
-- a free-root PhysX articulation with two detected wheel joints;
-- a five-value policy observation;
-- bounded differential wheel torque control;
-- randomized motor strength, action lag, and observation noise;
-- RSL-RL PPO configuration in `rsl_rl_goal_cfg.py`.
+- Robot: `assets/amr4wd_research_platform.usd`
+- Environment: `AMR4WDNavigationEnv`
+- Gym task ID: `Isaac-AMR4WD-Navigation-Direct-v0`
+- Observation: 13 values (goal/motion + eight obstacle ranges)
+- Action: versioned normalized body twist mapped to bounded four-wheel velocity targets
+- Trainer: RSL-RL PPO
+- Obstacles: one-to-six managed PhysX cuboids, regenerated on resets
+- Randomization: start, goal, layouts, motor strength, lag, observation noise/bias, friction
 
-Older `config.py`, `goal_reaching_task.py`, `train_isaac.py`, and
-`evaluate_isaac.py` remain lightweight teaching/scaffold material. Use the
-current scripts below for the verified Isaac Lab pipeline.
+Files:
 
-## Remote commands
+- `amr4wd_asset.py` — authoritative paths, dimensions, joints, and sensor frames.
+- `direct_goal_env.py` — the executable `DirectRLEnv`.
+- `navigation_geometry.py` — batched collision/range calculations.
+- `rsl_rl_goal_cfg.py` — PPO settings.
+- `deployment_contract.py` — inference inputs and four-wheel outputs.
 
-Run on a computer with Isaac Sim 5.1 and Isaac Lab 2.3.2 installed:
-
-```powershell
-# Headless training
-D:\IsaacLab\isaaclab.bat -p scripts\train_isaac_lab_goal.py `
-  --headless --num_envs 32 --max_iterations 400
-
-# Held-out evaluation
-D:\IsaacLab\isaaclab.bat -p scripts\evaluate_isaac_lab_goal.py `
-  --headless --episodes 20 --seed_base 91000 `
-  --checkpoint logs\isaac_lab_rsl_rl\2026-07-16_15-31-44\model_final.pt
-
-# Visible GUI episode; run from remote desktop, not SSH
-D:\IsaacLab\isaaclab.bat -p scripts\view_isaac_lab_goal.py `
-  --checkpoint logs\isaac_lab_rsl_rl\2026-07-16_15-31-44\model_final.pt `
-  --episode_seed 91000 --real_time
-```
-
-## Direct task evidence check
-
-Before reporting this as an Isaac Lab physics task, run this headless proof on
-the remote machine. It records the exact USD file SHA-256, confirms the runtime
-object is a `DirectRLEnv`, records five-feature observations, sends bounded
-wheel-effort actions through PhysX, and fails if wheel velocity or root motion
-is absent. Supplying the trained checkpoint also proves it loads through the
-same RSL-RL inference path as evaluation.
+Importing `src.isaac_lab` registers the task using Isaac Lab 2.3.2 string
+entry points. Static metadata can be checked without launching Isaac:
 
 ```powershell
-D:\IsaacLab\isaaclab.bat -p scripts\verify_isaac_lab_direct_task.py `
-  --headless --num_envs 4 --steps 96 `
-  --checkpoint C:\Users\dhira\rl-goal-reaching\logs\isaac_lab_rsl_rl\2026-07-16_15-31-44\model_final.pt
+python scripts\verify_isaac_task_registration.py
 ```
 
-Expected terminal marker:
+This proves registry and source metadata only. Runtime proof still requires
+launching through `D:\IsaacLab\isaaclab.bat` and running
+`scripts\verify_isaac_lab_direct_task.py`; that gate creates the registered
+task through `gym.make`, unwraps it, and then verifies DirectRLEnv/PhysX state.
 
-```text
-DIRECT_TASK_VERIFICATION_PASS=...\reports\isaac_lab_direct_task_verification.json
+Run commands from the repository root; see `GUIDE.md`. AMR4WD is the only supported simulation robot.
+
+Record one selected policy episode with the official Isaac Lab 2.3
+`RecordVideo` wrapper order:
+
+```powershell
+D:\IsaacLab\isaaclab.bat -p scripts\record_isaac_lab_policy.py `
+  --headless --checkpoint <model_best.pt> --episode_seed 91000
 ```
 
-Keep generated JSON with evaluation reports. It proves Isaac runtime/task
-integration, not real-hardware sim-to-real validation.
-
-See `reports/ISAAC_LAB_READINESS.md` for measured evidence and exact claim
-limits. The result is simulation-tested and sim-to-real prepared; it is not a
-substitute for physical-robot calibration and safety validation.
+Recording uses one Gym environment with `render_mode="rgb_array"` and cameras
+enabled at AppLauncher creation. It writes PASS evidence only after encoder
+close and MP4 size/header verification. Existing optional viewport-screenshot
+verification remains separate.
